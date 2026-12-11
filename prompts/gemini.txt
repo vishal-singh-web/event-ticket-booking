@@ -1,0 +1,241 @@
+*************Me:- 
+Hey, I'm building a TypeScript backend for an event ticket booking app. Can you give me:
+
+ESLint and Prettier config files that work well with TypeScript and don't clash with each other, plus lint and format scripts for package.json.
+A seed script at src/db/seed.ts (and a seed script in package.json) that sets up:
+1 Admin user and 1 normal user (using env variables with default fallbacks)
+5 sample events (3 upcoming and 2 past) across categories like concert, conference, sports, and theatre, each with a unique ID, event code, name, venue, category, dateTime, ticketPrice, and seatsAvailable
+A function that safely upserts them so running the seed script more than once doesn't break
+
+
+Keep it focused just on these configs and the seed script—no extra frameworks, database packages, routes, or test setup. Assume @types/node is already installed.
+
+*************Gemini:- 
+1. ESLint + Prettier Config & package.json Scripts
+Using ESLint's flat config (eslint.config.mjs) with typescript-eslint and eslint-config-prettier keeps formatting in Prettier and code-quality checks in ESLint without rule collisions. Place eslint-config-prettier last in the config array so it disables any formatting rules that clash with Prettier.   
+Locionic
++ 1
+
+Dev dependencies needed (if not already installed): eslint, @eslint/js, typescript-eslint, globals, prettier, eslint-config-prettier.   
+Locionic
+
+eslint.config.mjs
+JavaScript
+import js from '@eslint/js';
+import globals from 'globals';
+import tseslint from 'typescript-eslint';
+import eslintConfigPrettier from 'eslint-config-prettier';
+
+export default tseslint.config(
+  {
+    ignores: ['dist/**', 'node_modules/**', 'coverage/**'],
+  },
+  js.configs.recommended,
+  ...tseslint.configs.recommended,
+  {
+    files: ['src/**/*.ts'],
+    languageOptions: {
+      globals: {
+        ...globals.node,
+      },
+    },
+    rules: {
+      '@typescript-eslint/no-unused-vars': [
+        'error',
+        { argsIgnorePattern: '^_', varsIgnorePattern: '^_' },
+      ],
+    },
+  },
+  eslintConfigPrettier
+);
+.prettierrc
+JSON
+{
+  "semi": true,
+  "singleQuote": true,
+  "trailingComma": "all",
+  "printWidth": 100,
+  "tabWidth": 2,
+  "endOfLine": "lf"
+}
+.prettierignore
+Plaintext
+dist
+node_modules
+coverage
+package.json Scripts Snippet
+JSON
+{
+  "scripts": {
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "format": "prettier --write \"src/**/*.ts\"",
+    "format:check": "prettier --check \"src/**/*.ts\"",
+    "seed": "node --import tsx src/db/seed.ts"
+  }
+}
+(Note: If you use ts-node instead of Node's tsx loader, change "seed" to "ts-node src/db/seed.ts".)
+
+2. Idempotent Seed Script (src/db/seed.ts)
+Because no database client or ORM was specified, this script defines clean TypeScript interfaces and an in-memory/pluggable upsert helper (upsertByKey) structured so you can swap in your database adapter or ORM calls directly while preserving idempotency across repeated runs.
+
+src/db/seed.ts
+TypeScript
+export type UserRole = 'ADMIN' | 'USER';
+
+export interface SeedUser {
+  id: string;
+  email: string;
+  name: string;
+  passwordHashOrSecret: string;
+  role: UserRole;
+}
+
+export type EventCategory = 'concert' | 'conference' | 'sports' | 'theatre';
+
+export interface SeedEvent {
+  id: string;
+  eventCode: string;
+  name: string;
+  venue: string;
+  category: EventCategory;
+  dateTime: string; // ISO-8601 timestamp
+  ticketPrice: number;
+  seatsAvailable: number;
+}
+
+export interface SeedStore {
+  users: Map<string, SeedUser>;
+  events: Map<string, SeedEvent>;
+}
+
+const seedStore: SeedStore = {
+  users: new Map<string, SeedUser>(),
+  events: new Map<string, SeedEvent>(),
+};
+
+/**
+ * Safely inserts or updates a record in a Map by a unique key so running
+ * the seed script multiple times is idempotent.
+ */
+export function upsertRecord<T>(store: Map<string, T>, key: string, record: T): T {
+  store.set(key, { ...record });
+  return record;
+}
+
+export function buildSeedUsers(env: NodeJS.ProcessEnv = process.env): SeedUser[] {
+  const adminEmail = env.SEED_ADMIN_EMAIL?.trim() || 'admin@ticketapp.local';
+  const adminPassword = env.SEED_ADMIN_PASSWORD || 'ChangeMeAdmin!123';
+  const adminName = env.SEED_ADMIN_NAME?.trim() || 'System Admin';
+
+  const userEmail = env.SEED_USER_EMAIL?.trim() || 'user@ticketapp.local';
+  const userPassword = env.SEED_USER_PASSWORD || 'ChangeMeUser!123';
+  const userName = env.SEED_USER_NAME?.trim() || 'Alex Morgan';
+
+  return [
+    {
+      id: 'usr_admin_001',
+      email: adminEmail.toLowerCase(),
+      name: adminName,
+      passwordHashOrSecret: adminPassword,
+      role: 'ADMIN',
+    },
+    {
+      id: 'usr_member_001',
+      email: userEmail.toLowerCase(),
+      name: userName,
+      passwordHashOrSecret: userPassword,
+      role: 'USER',
+    },
+  ];
+}
+
+export function buildSeedEvents(): SeedEvent[] {
+  return [
+    // 3 Upcoming events
+    {
+      id: 'evt_001',
+      eventCode: 'CONC-2027-01',
+      name: 'Indie Synth Night Live',
+      venue: 'Metro Arena Hall B',
+      category: 'concert',
+      dateTime: '2027-02-14T19:30:00.000Z',
+      ticketPrice: 75.0,
+      seatsAvailable: 450,
+    },
+    {
+      id: 'evt_002',
+      eventCode: 'CONF-2027-02',
+      name: 'Distributed Systems Summit',
+      venue: 'Harbor Convention Center',
+      category: 'conference',
+      dateTime: '2027-03-22T09:00:00.000Z',
+      ticketPrice: 240.0,
+      seatsAvailable: 300,
+    },
+    {
+      id: 'evt_003',
+      eventCode: 'SPRT-2027-03',
+      name: 'City Championship Finals',
+      venue: 'National Stadium',
+      category: 'sports',
+      dateTime: '2027-04-10T17:00:00.000Z',
+      ticketPrice: 120.0,
+      seatsAvailable: 1200,
+    },
+    // 2 Past events
+    {
+      id: 'evt_004',
+      eventCode: 'THTR-2026-04',
+      name: 'The Glass Clockwork',
+      venue: 'Royal Civic Playhouse',
+      category: 'theatre',
+      dateTime: '2026-08-19T20:00:00.000Z',
+      ticketPrice: 60.0,
+      seatsAvailable: 0,
+    },
+    {
+      id: 'evt_005',
+      eventCode: 'CONC-2026-05',
+      name: 'Late Summer Jazz Quartet',
+      venue: 'Blue Note Pavilion',
+      category: 'concert',
+      dateTime: '2026-09-05T21:00:00.000Z',
+      ticketPrice: 55.0,
+      seatsAvailable: 12,
+    },
+  ];
+}
+
+export async function runSeed(store: SeedStore = seedStore): Promise<{
+  usersUpserted: number;
+  eventsUpserted: number;
+}> {
+  const users = buildSeedUsers(process.env);
+  for (const user of users) {
+    // Replace with your DB/ORM upsert keyed on `email` or `id`
+    upsertRecord(store.users, user.email, user);
+  }
+
+  const events = buildSeedEvents();
+  for (const event of events) {
+    // Replace with your DB/ORM upsert keyed on `eventCode` or `id`
+    upsertRecord(store.events, event.eventCode, event);
+  }
+
+  return {
+    usersUpserted: users.length,
+    eventsUpserted: events.length,
+  };
+}
+
+runSeed()
+  .then(({ usersUpserted, eventsUpserted }) => {
+    console.log(
+      `Seed completed idempotently: ${usersUpserted} users and ${eventsUpserted} events upserted.`
+    );
+  })
+  .catch((error: unknown) => {
+    console.error('Seed script failed:', error);
+    process.exitCode = 1;
+  });   
