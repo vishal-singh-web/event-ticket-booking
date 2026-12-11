@@ -5,9 +5,9 @@ import bcrypt from 'bcryptjs';
  
 // TDD Red step: these imports intentionally point to modules not yet implemented
 // and will fail until the app, test DB helpers, and auth middleware are written.
-import { createApp } from '../src/app';
-import { resetTestDb, findUserByEmail } from './helpers/testDb';
-import { requireAuth, requireRole } from '../src/middleware/auth';
+import { createApp } from '../../src/app.js'
+import { resetTestDb, findUserByEmail } from '../helpers/testDb.js';
+import { requireAuth, requireRole } from '../../src/middleware/auth.js';
 
 const JWT_SECRET = process.env.JWT_SECRET || 'test-secret-key';
 
