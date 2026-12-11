@@ -1,0 +1,126 @@
+export type EventCategory = 'concert' | 'conference' | 'sports' | 'theatre';
+
+export interface NormalizedEventInput {
+  eventCode: string;
+  name: string;
+  venue: string;
+  category: EventCategory;
+  dateTime: string;
+  ticketPrice: number;
+  seatsAvailable: number;
+}
+
+const VALID_CATEGORIES = new Set<EventCategory>([
+  'concert',
+  'conference',
+  'sports',
+  'theatre',
+]);
+
+const MAX_CODE_LENGTH = 64;
+const MAX_TEXT_LENGTH = 200;
+const ISO_8601_WITH_OFFSET_OR_Z =
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
+
+export function trimRequiredString(value: unknown, maxLength: number): string | null {
+  if (typeof value !== 'string') {
+    return null;
+  }
+  const trimmed = value.trim();
+  if (trimmed.length === 0 || trimmed.length > maxLength) {
+    return null;
+  }
+  return trimmed;
+}
+
+export function normalizeCategory(value: unknown): EventCategory | null {
+  if (typeof value !== 'string') {
+    return null;
+  }
+  const normalized = value.trim().toLowerCase() as EventCategory;
+  return VALID_CATEGORIES.has(normalized) ? normalized : null;
+}
+
+export function validateFutureIsoDateTime(value: unknown): string | null {
+  if (typeof value !== 'string') {
+    return null;
+  }
+  const trimmed = value.trim();
+  if (!ISO_8601_WITH_OFFSET_OR_Z.test(trimmed)) {
+    return null;
+  }
+  const parsedMs = Date.parse(trimmed);
+  if (Number.isNaN(parsedMs) || parsedMs <= Date.now()) {
+    return null;
+  }
+  return trimmed;
+}
+
+export function validatePositiveNumber(value: unknown): number | null {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
+    return null;
+  }
+  return value;
+}
+
+export function validatePositiveInteger(value: unknown): number | null {
+  if (
+    typeof value !== 'number' ||
+    !Number.isFinite(value) ||
+    !Number.isInteger(value) ||
+    value <= 0
+  ) {
+    return null;
+  }
+  return value;
+}
+
+export function validateCreateEventInput(
+  raw: Record<string, unknown>,
+  onInvalid: (message: string) => never
+): NormalizedEventInput {
+  const eventCode = trimRequiredString(raw.eventCode, MAX_CODE_LENGTH);
+  if (!eventCode) {
+    onInvalid('eventCode is required and must be a non-empty string');
+  }
+
+  const name = trimRequiredString(raw.name, MAX_TEXT_LENGTH);
+  if (!name) {
+    onInvalid('name is required and must be a valid string');
+  }
+
+  const venue = trimRequiredString(raw.venue, MAX_TEXT_LENGTH);
+  if (!venue) {
+    onInvalid('venue is required and must be a valid string');
+  }
+
+  const category = normalizeCategory(raw.category);
+  if (!category) {
+    onInvalid('category must be one of: concert, conference, sports, theatre');
+  }
+
+  const dateTime = validateFutureIsoDateTime(raw.dateTime);
+  if (!dateTime) {
+    onInvalid('dateTime must be a valid ISO-8601 timestamp in the future');
+  }
+
+  const ticketPrice = validatePositiveNumber(raw.ticketPrice);
+  if (ticketPrice === null) {
+    onInvalid('ticketPrice must be a positive number greater than 0');
+  }
+
+  const seatsAvailable = validatePositiveInteger(raw.seatsAvailable);
+  if (seatsAvailable === null) {
+    onInvalid('seatsAvailable must be a positive integer greater than 0');
+  }
+
+  return {
+    eventCode,
+    name,
+    venue,
+    category,
+    dateTime,
+    ticketPrice,
+    seatsAvailable,
+  };
+}
