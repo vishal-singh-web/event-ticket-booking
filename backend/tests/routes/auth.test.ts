@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import request from 'supertest';
 import jwt from 'jsonwebtoken';
 import bcrypt from 'bcryptjs';
+import type { Request, Response } from "express";
  
 // TDD Red step: these imports intentionally point to modules not yet implemented
 // and will fail until the app, test DB helpers, and auth middleware are written.
@@ -213,8 +214,14 @@ describe('Auth & Authorization (Event Ticket Booking)', () => {
         { expiresIn: '1h' }
       );
 
-      const req: any = { headers: { authorization: `Bearer ${validToken}` } };
-      const res: any = { status: vi.fn().mockReturnThis(), json: vi.fn() };
+      const req = {
+  headers: { authorization: `Bearer ${validToken}` },
+} as unknown as Request;
+
+const res = {
+  status: vi.fn().mockReturnThis(),
+  json: vi.fn(),
+} as unknown as Response;
       const next = vi.fn();
 
       requireAuth(req, res, next);
