@@ -1,6 +1,16 @@
 // src/controllers/eventController.ts
 import type { NextFunction, Request, Response } from 'express';
+import * as eventService from '../services/eventService.js';
 import { createEvent, EventError } from '../services/eventService.js';
+
+export function listEventsController(_req: Request, res: Response, next: NextFunction): void {
+  try {
+    const events = eventService.listUpcomingEvents();
+    res.status(200).json({ events });
+  } catch (err) {
+    next(err);
+  }
+}
 
 export function createEventController(req: Request, res: Response, next: NextFunction): void {
   try {

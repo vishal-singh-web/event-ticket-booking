@@ -1,7 +1,7 @@
 import express from 'express';
 import type { NextFunction, Request, Response } from 'express';
 import { loginController, registerController } from './controllers/authController.js';
-import { createEventController } from './controllers/eventController.js';
+import { createEventController, listEventsController } from './controllers/eventController.js';
 import { authenticate, requireAdmin, requireAuth } from './middleware/auth.js';
 
 export function createApp() {
@@ -26,12 +26,11 @@ export function createApp() {
     res.status(200).json({ user: req.user, bookings: [] });
   });
 
+  // Public upcoming events endpoint 
+  app.get('/api/events', listEventsController);
+
   // Protected event routes
   app.get('/api/events/search', authenticate, (_req, res) => {
-    res.status(200).json({ events: [] });
-  });
-
-  app.get('/api/events', authenticate, (_req, res) => {
     res.status(200).json({ events: [] });
   });
 

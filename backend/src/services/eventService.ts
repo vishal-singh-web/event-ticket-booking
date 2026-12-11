@@ -1,4 +1,3 @@
-// src/services/eventService.ts
 import {
   validateCreateEventInput,
   type EventCategory,
@@ -33,6 +32,47 @@ function hasDuplicateEventCode(eventCode: string): boolean {
     }
   }
   return false;
+}
+
+function toPublicEvent(event: EventRecord): EventRecord {
+  return {
+    id: event.id,
+    eventCode: event.eventCode,
+    name: event.name,
+    venue: event.venue,
+    category: event.category,
+    dateTime: event.dateTime,
+    ticketPrice: event.ticketPrice,
+    seatsAvailable: event.seatsAvailable,
+  };
+}
+
+function compareUpcomingEvents(a: EventRecord, b: EventRecord): number {
+  const timeDiff = Date.parse(a.dateTime) - Date.parse(b.dateTime);
+  if (timeDiff !== 0) {
+    return timeDiff;
+  }
+
+  // Deterministic tie-breaker when two events share the exact same dateTime
+  const idCmp = a.id.localeCompare(b.id);
+  if (idCmp !== 0) {
+    return idCmp;
+  }
+
+  return a.eventCode.localeCompare(b.eventCode);
+}
+
+export function listUpcomingEvents(nowMs: number = Date.now()): EventRecord[] {
+  const upcoming: EventRecord[] = [];
+
+  for (const event of eventsStore.values()) {
+    const eventTimeMs = Date.parse(event.dateTime);
+    if (!Number.isNaN(eventTimeMs) && eventTimeMs > nowMs) {
+      upcoming.push(toPublicEvent(event));
+    }
+  }
+
+  return upcoming.sort(compareUpcomingEvents);
 }
 
 export function createEvent(rawInput: unknown): { event: EventRecord } {
