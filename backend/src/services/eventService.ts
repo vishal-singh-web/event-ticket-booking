@@ -24,17 +24,7 @@ export const eventsStore = new Map<string, EventRecord>();
 
 let eventCounter = 1;
 
-function hasDuplicateEventCode(eventCode: string): boolean {
-  const targetKey = eventCode.toLowerCase();
-  for (const event of eventsStore.values()) {
-    if (event.eventCode.toLowerCase() === targetKey) {
-      return true;
-    }
-  }
-  return false;
-}
-
-function toPublicEvent(event: EventRecord): EventRecord {
+function serializeEvent(event: EventRecord): EventRecord {
   return {
     id: event.id,
     eventCode: event.eventCode,
@@ -47,32 +37,56 @@ function toPublicEvent(event: EventRecord): EventRecord {
   };
 }
 
-function compareUpcomingEvents(a: EventRecord, b: EventRecord): number {
-  const timeDiff = Date.parse(a.dateTime) - Date.parse(b.dateTime);
-  if (timeDiff !== 0) {
-    return timeDiff;
+function parseTimestampMs(dateTime: string): number {
+  return Date.parse(dateTime);
+}
+
+function isUpcomingTimestamp(dateTime: string, nowMs: number): boolean {
+  const eventMs = parseTimestampMs(dateTime);
+  return !Number.isNaN(eventMs) && eventMs > nowMs;
+}
+
+function compareTextDeterministic(a: string, b: string): number {
+  if (a === b) {
+    return 0;
+  }
+  return a < b ? -1 : 1;
+}
+
+function compareEventsAscendingWithTieBreak(a: EventRecord, b: EventRecord): number {
+  const timeDelta = parseTimestampMs(a.dateTime) - parseTimestampMs(b.dateTime);
+  if (timeDelta !== 0) {
+    return timeDelta;
   }
 
-  // Deterministic tie-breaker when two events share the exact same dateTime
-  const idCmp = a.id.localeCompare(b.id);
-  if (idCmp !== 0) {
-    return idCmp;
+  const idDelta = compareTextDeterministic(a.id, b.id);
+  if (idDelta !== 0) {
+    return idDelta;
   }
 
-  return a.eventCode.localeCompare(b.eventCode);
+  return compareTextDeterministic(a.eventCode, b.eventCode);
+}
+
+function hasDuplicateEventCode(eventCode: string): boolean {
+  const normalizedTarget = eventCode.toLowerCase();
+  for (const event of eventsStore.values()) {
+    if (event.eventCode.toLowerCase() === normalizedTarget) {
+      return true;
+    }
+  }
+  return false;
 }
 
 export function listUpcomingEvents(nowMs: number = Date.now()): EventRecord[] {
   const upcoming: EventRecord[] = [];
 
   for (const event of eventsStore.values()) {
-    const eventTimeMs = Date.parse(event.dateTime);
-    if (!Number.isNaN(eventTimeMs) && eventTimeMs > nowMs) {
-      upcoming.push(toPublicEvent(event));
+    if (isUpcomingTimestamp(event.dateTime, nowMs)) {
+      upcoming.push(serializeEvent(event));
     }
   }
 
-  return upcoming.sort(compareUpcomingEvents);
+  return upcoming.sort(compareEventsAscendingWithTieBreak);
 }
 
 export function createEvent(rawInput: unknown): { event: EventRecord } {
@@ -95,5 +109,5 @@ export function createEvent(rawInput: unknown): { event: EventRecord } {
 
   eventsStore.set(event.id, event);
 
-  return { event };
+  return { event: serializeEvent(event) };
 }
