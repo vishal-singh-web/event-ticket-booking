@@ -1,14 +1,5 @@
 import type { NextFunction, Request, Response } from 'express';
-import jwt from 'jsonwebtoken';
-import type { UserRole } from '../services/authService.js';
-
-export interface AuthTokenPayload {
-  sub: string;
-  email: string;
-  role: UserRole;
-  iat?: number | undefined;
-  exp?: number | undefined;
-}
+import { verifyToken, type AuthTokenPayload, type UserRole } from '../utils/jwt.js';
 
 declare global {
   namespace Express {
@@ -18,56 +9,34 @@ declare global {
   }
 }
 
-const JWT_SECRET = process.env.JWT_SECRET || 'test-secret-key';
-
-export function requireAuth(req: Request, res: Response, next: NextFunction): void {
-  const authHeader = req.headers.authorization;
-
-  if (!authHeader || typeof authHeader !== 'string') {
-    res.status(401).json({ error: 'Missing Authorization header' });
-    return;
+function extractBearerToken(authHeader: unknown): string | null {
+  if (typeof authHeader !== 'string' || authHeader.trim().length === 0) {
+    return null;
   }
 
   const parts = authHeader.trim().split(/\s+/);
   if (parts.length !== 2 || parts[0] !== 'Bearer' || !parts[1]) {
-    res.status(401).json({ error: 'Malformed Authorization header' });
+    return null;
+  }
+
+  return parts[1];
+}
+
+export function requireAuth(req: Request, res: Response, next: NextFunction): void {
+  const token = extractBearerToken(req.headers.authorization);
+  if (!token) {
+    res.status(401).json({ error: 'Missing or malformed Authorization header' });
     return;
   }
 
-  const token = parts[1];
-
-  try {
-    const decoded = jwt.verify(token, JWT_SECRET) as jwt.JwtPayload;
-
-    if (
-      typeof decoded.sub !== 'string' ||
-      typeof decoded.email !== 'string' ||
-      (decoded.role !== 'USER' && decoded.role !== 'ADMIN')
-    ) {
-      res.status(401).json({ error: 'Invalid token payload' });
-      return;
-    }
-
-    const payload: AuthTokenPayload = {
-      sub: decoded.sub,
-      email: decoded.email,
-      role: decoded.role,
-    };
-
-    if (typeof decoded.iat === 'number') {
-      payload.iat = decoded.iat;
-    }
-
-    if (typeof decoded.exp === 'number') {
-      payload.exp = decoded.exp;
-    }
-
-    req.user = payload;
-
-    next();
-  } catch {
+  const payload = verifyToken(token);
+  if (!payload) {
     res.status(401).json({ error: 'Invalid or expired token' });
+    return;
   }
+
+  req.user = payload;
+  next();
 }
 
 export const authenticate = requireAuth;

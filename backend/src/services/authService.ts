@@ -1,7 +1,5 @@
-import bcrypt from 'bcryptjs';
-import jwt, { type SignOptions } from 'jsonwebtoken';
-
-export type UserRole = 'USER' | 'ADMIN';
+import { hashPassword, verifyPassword } from '../utils/password.js';
+import { signToken, type UserRole } from '../utils/jwt.js';
 
 export interface UserRecord {
   id: string;
@@ -18,6 +16,17 @@ export interface PublicUser {
   role: UserRole;
 }
 
+export interface RegisterInput {
+  name: unknown;
+  email: unknown;
+  password: unknown;
+}
+
+export interface LoginInput {
+  email: unknown;
+  password: unknown;
+}
+
 export class AuthError extends Error {
   public readonly statusCode: number;
 
@@ -28,24 +37,13 @@ export class AuthError extends Error {
   }
 }
 
-const JWT_SECRET = process.env.JWT_SECRET || 'test-secret-key';
-
-function resolveJwtExpiresIn(): SignOptions['expiresIn'] {
-  const raw = process.env.JWT_EXPIRES_IN?.trim();
-  if (!raw) {
-    return '1h';
-  }
-  const numeric = Number(raw);
-  if (!Number.isNaN(numeric) && Number.isFinite(numeric)) {
-    return numeric;
-  }
-  return raw as SignOptions['expiresIn'];
-}
-
-// Shared in-memory store for the green-step kata implementation
 export const usersStore = new Map<string, UserRecord>();
 
 let userCounter = 1;
+
+export function normalizeEmail(email: string): string {
+  return email.trim().toLowerCase();
+}
 
 export function toPublicUser(user: UserRecord): PublicUser {
   return {
@@ -56,32 +54,31 @@ export function toPublicUser(user: UserRecord): PublicUser {
   };
 }
 
-export function normalizeEmail(email: string): string {
-  return email.trim().toLowerCase();
-}
-
-export function isNonEmptyString(value: unknown): value is string {
+function isNonEmptyString(value: unknown): value is string {
   return typeof value === 'string' && value.trim().length > 0;
 }
 
-export function isValidEmail(email: string): boolean {
-  const normalized = email.trim();
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized);
+function isValidEmail(email: string): boolean {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 }
 
-export async function registerUser(input: {
-  name: unknown;
-  email: unknown;
-  password: unknown;
-}): Promise<{ user: PublicUser }> {
-  if (!isNonEmptyString(input.name) || !isNonEmptyString(input.email) || typeof input.password !== 'string') {
+function validateAndNormalizeRegisterInput(input: RegisterInput): {
+  name: string;
+  email: string;
+  password: string;
+} {
+  if (
+    !isNonEmptyString(input.name) ||
+    !isNonEmptyString(input.email) ||
+    typeof input.password !== 'string'
+  ) {
     throw new AuthError(400, 'Name, email, and password are required');
   }
 
-  const trimmedName = input.name.trim();
-  const normalizedEmail = normalizeEmail(input.email);
+  const name = input.name.trim();
+  const email = normalizeEmail(input.email);
 
-  if (!isValidEmail(normalizedEmail)) {
+  if (!isValidEmail(email)) {
     throw new AuthError(400, 'Invalid email format');
   }
 
@@ -89,59 +86,66 @@ export async function registerUser(input: {
     throw new AuthError(400, 'Password must be at least 8 characters long');
   }
 
-  if (usersStore.has(normalizedEmail)) {
+  return { name, email, password: input.password };
+}
+
+function validateAndNormalizeLoginInput(input: LoginInput): {
+  email: string;
+  password: string;
+} {
+  if (
+    !isNonEmptyString(input.email) ||
+    typeof input.password !== 'string' ||
+    input.password.length === 0
+  ) {
+    throw new AuthError(400, 'Email and password are required');
+  }
+
+  return {
+    email: normalizeEmail(input.email),
+    password: input.password,
+  };
+}
+
+export async function registerUser(input: RegisterInput): Promise<{ user: PublicUser }> {
+  const { name, email, password } = validateAndNormalizeRegisterInput(input);
+
+  if (usersStore.has(email)) {
     throw new AuthError(409, 'An account with this email already exists');
   }
 
-  const passwordHash = await bcrypt.hash(input.password, 10);
-  const id = `usr_${userCounter++}`;
-
-  // Force default USER role even if role: "ADMIN" was supplied in request body
+  const passwordHash = await hashPassword(password);
   const newUser: UserRecord = {
-    id,
-    name: trimmedName,
-    email: normalizedEmail,
+    id: `usr_${userCounter++}`,
+    name,
+    email,
     passwordHash,
     role: 'USER',
   };
 
-  usersStore.set(normalizedEmail, newUser);
+  usersStore.set(email, newUser);
 
   return { user: toPublicUser(newUser) };
 }
 
-export async function loginUser(input: {
-  email: unknown;
-  password: unknown;
-}): Promise<{ token: string; user: PublicUser }> {
-  if (!isNonEmptyString(input.email) || typeof input.password !== 'string' || input.password.length === 0) {
-    throw new AuthError(400, 'Email and password are required');
-  }
-
-  const normalizedEmail = normalizeEmail(input.email);
-  const existingUser = usersStore.get(normalizedEmail);
+export async function loginUser(input: LoginInput): Promise<{ token: string; user: PublicUser }> {
+  const { email, password } = validateAndNormalizeLoginInput(input);
+  const existingUser = usersStore.get(email);
 
   if (!existingUser) {
     throw new AuthError(401, 'Invalid email or password');
   }
 
-  const isPasswordValid = await bcrypt.compare(input.password, existingUser.passwordHash);
-  if (!isPasswordValid) {
+  const passwordMatches = await verifyPassword(password, existingUser.passwordHash);
+  if (!passwordMatches) {
     throw new AuthError(401, 'Invalid email or password');
   }
 
-  const expiresIn = resolveJwtExpiresIn();
-  const signOptions: SignOptions = expiresIn !== undefined ? { expiresIn } : {};
-
-  const token = jwt.sign(
-    {
-      sub: existingUser.id,
-      email: existingUser.email,
-      role: existingUser.role,
-    },
-    JWT_SECRET,
-    signOptions
-  );
+  const token = signToken({
+    sub: existingUser.id,
+    email: existingUser.email,
+    role: existingUser.role,
+  });
 
   return {
     token,
