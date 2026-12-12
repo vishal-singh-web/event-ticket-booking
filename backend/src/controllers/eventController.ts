@@ -138,17 +138,24 @@ export function listMyBookingsController(req: Request, res: Response, next: Next
     handleEventError(err, res, next);
   }
 }
+function parseNonEmptyIdParam(req: Request, res: Response, label: string): string | null {
+  const value = req.params.id;
+  if (typeof value !== 'string' || value.trim().length === 0) {
+    res.status(400).json({ error: `Invalid ${label} id` });
+    return null;
+  }
+  return value.trim();
+}
+
 export function cancelBookingController(req: Request, res: Response, next: NextFunction): void {
   try {
-    const bookingId = req.params.id;
-    if (typeof bookingId !== 'string' || bookingId.trim().length === 0) {
-      res.status(400).json({ error: 'Invalid booking id' });
+    const bookingId = parseNonEmptyIdParam(req, res, 'booking');
+    if (!bookingId) {
       return;
     }
 
-    const userId = req.user?.sub;
-    if (typeof userId !== 'string' || userId.length === 0) {
-      res.status(401).json({ error: 'Unauthorized' });
+    const userId = requireAuthenticatedUserId(req, res);
+    if (!userId) {
       return;
     }
 

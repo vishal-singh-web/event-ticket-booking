@@ -410,8 +410,11 @@ export function getUserBookings(userId: string): UserBookingView[] {
     .sort((a, b) => a.bookedAt.localeCompare(b.bookedAt) || a.id.localeCompare(b.id))
     .map(toUserBookingView);
 }
-export function cancelBooking(bookingId: string, userId: string): BookingRecord {
-  const booking = bookingsStore.get(bookingId);
+function assertBookingCancellable(
+  booking: BookingRecord | undefined,
+  event: EventRecord | undefined,
+  userId: string
+): asserts booking is BookingRecord {
   if (!booking) {
     throw new EventError(404, 'Booking not found');
   }
@@ -424,10 +427,16 @@ export function cancelBooking(bookingId: string, userId: string): BookingRecord 
     throw new EventError(409, 'Booking is already cancelled');
   }
 
-  const event = eventsStore.get(booking.eventId);
   if (event && Date.parse(event.dateTime) <= Date.now()) {
     throw new EventError(400, 'Cannot cancel booking for an event that has already started');
   }
+}
+
+export function cancelBooking(bookingId: string, userId: string): BookingRecord {
+  const booking = bookingsStore.get(bookingId);
+  const event = booking ? eventsStore.get(booking.eventId) : undefined;
+
+  assertBookingCancellable(booking, event, userId);
 
   booking.status = 'cancelled';
   if (event) {
