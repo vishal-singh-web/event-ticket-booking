@@ -2,7 +2,6 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import request from 'supertest';
 import jwt from 'jsonwebtoken';
 
-// Adjust these imports to match your project structure
 import { createApp } from '../../src/app.js';
 import { resetTestDb } from '../helpers/testDb.js';
 

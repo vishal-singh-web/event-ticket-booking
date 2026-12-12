@@ -3,9 +3,7 @@ import request from 'supertest';
 import jwt from 'jsonwebtoken';
 import bcrypt from 'bcryptjs';
 import type { Request, Response } from "express";
- 
-// TDD Red step: these imports intentionally point to modules not yet implemented
-// and will fail until the app, test DB helpers, and auth middleware are written.
+
 import { createApp } from '../../src/app.js'
 import { resetTestDb, findUserByEmail } from '../helpers/testDb.js';
 import { requireAuth, requireRole } from '../../src/middleware/auth.js';
