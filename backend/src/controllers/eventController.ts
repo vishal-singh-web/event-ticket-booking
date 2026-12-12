@@ -64,7 +64,7 @@ export function deleteEventController(req: Request, res: Response, next: NextFun
       return;
     }
 
-    const result = deleteEvent(id);
+    deleteEvent(id);
     res.status(200).json({ deleted: true, id: req.params.id });
   } catch (err) {
     handleEventError(err, res, next);

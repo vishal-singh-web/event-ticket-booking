@@ -222,48 +222,6 @@ function parseUpdatedSeatsAvailable(value: unknown): number {
   return value;
 }
 
-function mergeEventUpdate(
-  existing: EventRecord,
-  rawPatch: Record<string, unknown>,
-  nowMs: number
-): EventRecord {
-  const next: EventRecord = { ...existing };
-
-  if ('eventCode' in rawPatch && rawPatch.eventCode !== undefined) {
-    const nextCode = parseNonEmptyTrimmedString(rawPatch.eventCode, 'eventCode');
-    if (hasDuplicateEventCode(nextCode, existing.id)) {
-      throw new EventError(409, 'An event with this eventCode already exists');
-    }
-    next.eventCode = nextCode;
-  }
-
-  if ('name' in rawPatch && rawPatch.name !== undefined) {
-    next.name = parseNonEmptyTrimmedString(rawPatch.name, 'name');
-  }
-
-  if ('venue' in rawPatch && rawPatch.venue !== undefined) {
-    next.venue = parseNonEmptyTrimmedString(rawPatch.venue, 'venue');
-  }
-
-  if ('category' in rawPatch && rawPatch.category !== undefined) {
-    next.category = parseUpdatedCategory(rawPatch.category);
-  }
-
-  if ('dateTime' in rawPatch && rawPatch.dateTime !== undefined) {
-    next.dateTime = parseUpdatedDateTime(rawPatch.dateTime, nowMs);
-  }
-
-  if ('ticketPrice' in rawPatch && rawPatch.ticketPrice !== undefined) {
-    next.ticketPrice = parseUpdatedTicketPrice(rawPatch.ticketPrice);
-  }
-
-  if ('seatsAvailable' in rawPatch && rawPatch.seatsAvailable !== undefined) {
-    next.seatsAvailable = parseUpdatedSeatsAvailable(rawPatch.seatsAvailable);
-  }
-
-  return next;
-}
-
 export function listUpcomingEvents(nowMs: number = Date.now()): EventRecord[] {
   return queryUpcomingEvents(nowMs, () => true);
 }
@@ -385,3 +343,14 @@ export function addEventSeats(eventId: string, rawBody: unknown): { event: Event
   eventsStore.set(eventId, updated);
   return { event: serializeEvent(updated) };
 }
+export interface BookingRecord {
+  id: string;
+  eventId: string;
+  userId: string;
+  tickets: number;
+  totalPrice: number;
+  status: 'confirmed';
+  bookedAt: string;
+}
+
+export const bookingsStore = new Map<string, BookingRecord>();

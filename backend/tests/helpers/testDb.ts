@@ -1,6 +1,7 @@
 import { usersStore, type UserRecord } from '../../src/services/authService.js';
-import { eventsStore,type EventRecord } from '../../src/services/eventService.js';
+import { eventsStore,type EventRecord,bookingsStore } from '../../src/services/eventService.js';
 
+bookingsStore.clear();
 export async function resetTestDb(): Promise<void> {
   usersStore.clear();
   eventsStore.clear();
