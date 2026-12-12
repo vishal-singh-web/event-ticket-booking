@@ -1,3 +1,4 @@
+import { hasDatabaseUrl, pool } from '../db/pool.js';
 import { hashPassword, verifyPassword } from '../utils/password.js';
 import { signToken, type UserRole } from '../utils/jwt.js';
 
@@ -37,9 +38,30 @@ export class AuthError extends Error {
   }
 }
 
-export const usersStore = new Map<string, UserRecord>();
+interface DbUserRow {
+  id: string | number;
+  name: string | null;
+  email: string;
+  password_hash: string;
+  role: UserRole;
+}
 
+export const usersStore = new Map<string, UserRecord>();
 let userCounter = 1;
+
+function getPgErrorCode(error: unknown): string | undefined {
+  if (typeof error !== 'object' || error === null) {
+    return undefined;
+  }
+  const err = error as { code?: unknown; cause?: { code?: unknown } };
+  if (typeof err.code === 'string') {
+    return err.code;
+  }
+  if (typeof err.cause?.code === 'string') {
+    return err.cause.code;
+  }
+  return undefined;
+}
 
 export function normalizeEmail(email: string): string {
   return email.trim().toLowerCase();
@@ -51,6 +73,16 @@ export function toPublicUser(user: UserRecord): PublicUser {
     name: user.name,
     email: user.email,
     role: user.role,
+  };
+}
+
+function mapRowToUserRecord(row: DbUserRow): UserRecord {
+  return {
+    id: String(row.id),
+    name: row.name ?? '',
+    email: row.email,
+    passwordHash: row.password_hash,
+    role: row.role,
   };
 }
 
@@ -109,28 +141,66 @@ function validateAndNormalizeLoginInput(input: LoginInput): {
 
 export async function registerUser(input: RegisterInput): Promise<{ user: PublicUser }> {
   const { name, email, password } = validateAndNormalizeRegisterInput(input);
+  const passwordHash = await hashPassword(password);
+  const defaultRole: UserRole = 'USER';
 
-  if (usersStore.has(email)) {
-    throw new AuthError(409, 'An account with this email already exists');
+  if (!hasDatabaseUrl()) {
+    if (usersStore.has(email)) {
+      throw new AuthError(409, 'An account with this email already exists');
+    }
+
+    const newUser: UserRecord = {
+      id: `usr_${userCounter++}`,
+      name,
+      email,
+      passwordHash,
+      role: defaultRole,
+    };
+
+    usersStore.set(email, newUser);
+    return { user: toPublicUser(newUser) };
   }
 
-  const passwordHash = await hashPassword(password);
-  const newUser: UserRecord = {
-    id: `usr_${userCounter++}`,
-    name,
-    email,
-    passwordHash,
-    role: 'USER',
-  };
+  try {
+    const result = await pool.query<DbUserRow>(
+      `INSERT INTO users (name, email, password_hash, role)
+       VALUES ($1, $2, $3, $4)
+       RETURNING id, name, email, password_hash, role`,
+      [name, email, passwordHash, defaultRole]
+    );
 
-  usersStore.set(email, newUser);
+    const row = result.rows[0];
+    if (!row) {
+      throw new AuthError(500, 'Failed to create user');
+    }
 
-  return { user: toPublicUser(newUser) };
+    return { user: toPublicUser(mapRowToUserRecord(row)) };
+  } catch (error) {
+    if (getPgErrorCode(error) === '23505') {
+      throw new AuthError(409, 'An account with this email already exists');
+    }
+    throw error;
+  }
 }
 
 export async function loginUser(input: LoginInput): Promise<{ token: string; user: PublicUser }> {
   const { email, password } = validateAndNormalizeLoginInput(input);
-  const existingUser = usersStore.get(email);
+
+  let existingUser: UserRecord | undefined;
+
+  if (!hasDatabaseUrl()) {
+    existingUser = usersStore.get(email);
+  } else {
+    const result = await pool.query<DbUserRow>(
+      `SELECT id, name, email, password_hash, role
+       FROM users
+       WHERE lower(email) = lower($1)
+       LIMIT 1`,
+      [email]
+    );
+    const row = result.rows[0];
+    existingUser = row ? mapRowToUserRecord(row) : undefined;
+  }
 
   if (!existingUser) {
     throw new AuthError(401, 'Invalid email or password');

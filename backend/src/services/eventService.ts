@@ -1,5 +1,8 @@
+import { hasDatabaseUrl, pool, withTransaction } from '../db/pool.js';
 import {
   validateCreateEventInput,
+  validateUpdateEventInput,
+  parsePositiveIntegerSeats,
   type EventCategory,
   type NormalizedEventInput,
 } from '../utils/eventValidation.js';
@@ -8,8 +11,6 @@ import {
   type ParsedSearchFilters,
   type SearchEventsQuery,
 } from '../utils/eventSearchQuery.js';
-import { validateUpdateEventInput,parsePositiveIntegerSeats } from '../utils/eventValidation.js';
-
 
 export type { EventCategory, SearchEventsQuery };
 
@@ -27,7 +28,28 @@ export interface UpdateEventInput {
   seatsAvailable?: unknown;
 }
 
-type EventPredicate = (event: EventRecord) => boolean;
+export interface BookingRecord {
+  id: string;
+  eventId: string;
+  userId: string;
+  tickets: number;
+  totalPrice: number;
+  status: 'confirmed' | 'cancelled';
+  bookedAt: string;
+}
+
+export interface BookingEventSummary {
+  eventCode: string;
+  name: string;
+  venue: string;
+  category: EventCategory;
+  dateTime: string;
+  ticketPrice: number;
+}
+
+export interface UserBookingView extends BookingRecord {
+  event: BookingEventSummary | null;
+}
 
 export class EventError extends Error {
   public readonly statusCode: number;
@@ -40,8 +62,58 @@ export class EventError extends Error {
 }
 
 export const eventsStore = new Map<string, EventRecord>();
+export const bookingsStore = new Map<string, BookingRecord>();
 
 let eventCounter = 1;
+let bookingCounter = 1;
+
+interface DbEventRow {
+  id: string | number;
+  event_code: string;
+  name: string;
+  venue: string;
+  category: EventCategory;
+  date_time: string | Date;
+  ticket_price: string | number;
+  seats_available: string | number;
+}
+
+interface DbBookingRow {
+  id: string | number;
+  event_id: string | number | null;
+  user_id: string | number;
+  tickets: string | number;
+  total_price: string | number;
+  status: 'confirmed' | 'cancelled';
+  booked_at: string | Date;
+}
+
+interface DbUserBookingJoinedRow extends DbBookingRow {
+  event_code: string | null;
+  event_name: string | null;
+  event_venue: string | null;
+  event_category: EventCategory | null;
+  event_date_time: string | Date | null;
+  event_ticket_price: string | number | null;
+}
+
+function getPgErrorCode(error: unknown): string | undefined {
+  if (typeof error !== 'object' || error === null) {
+    return undefined;
+  }
+  const err = error as { code?: unknown; cause?: { code?: unknown } };
+  if (typeof err.code === 'string') {
+    return err.code;
+  }
+  if (typeof err.cause?.code === 'string') {
+    return err.cause.code;
+  }
+  return undefined;
+}
+
+function toIsoString(value: string | Date): string {
+  return value instanceof Date ? value.toISOString() : new Date(value).toISOString();
+}
 
 function serializeEvent(event: EventRecord): EventRecord {
   return {
@@ -53,6 +125,31 @@ function serializeEvent(event: EventRecord): EventRecord {
     dateTime: event.dateTime,
     ticketPrice: event.ticketPrice,
     seatsAvailable: event.seatsAvailable,
+  };
+}
+
+function mapRowToEvent(row: DbEventRow): EventRecord {
+  return {
+    id: String(row.id),
+    eventCode: row.event_code,
+    name: row.name,
+    venue: row.venue,
+    category: row.category,
+    dateTime: toIsoString(row.date_time),
+    ticketPrice: Number(row.ticket_price),
+    seatsAvailable: Number(row.seats_available),
+  };
+}
+
+function mapRowToBooking(row: DbBookingRow): BookingRecord {
+  return {
+    id: String(row.id),
+    eventId: row.event_id === null ? '' : String(row.event_id),
+    userId: String(row.user_id),
+    tickets: Number(row.tickets),
+    totalPrice: Number(row.total_price),
+    status: row.status,
+    bookedAt: toIsoString(row.booked_at),
   };
 }
 
@@ -84,18 +181,6 @@ function compareEventsAscendingWithTieBreak(a: EventRecord, b: EventRecord): num
   }
 
   return compareTextDeterministic(a.eventCode, b.eventCode);
-}
-
-function queryUpcomingEvents(nowMs: number, predicate: EventPredicate): EventRecord[] {
-  const results: EventRecord[] = [];
-
-  for (const event of eventsStore.values()) {
-    if (isUpcomingTimestamp(event.dateTime, nowMs) && predicate(event)) {
-      results.push(serializeEvent(event));
-    }
-  }
-
-  return results.sort(compareEventsAscendingWithTieBreak);
 }
 
 function matchesTextAndCategory(event: EventRecord, filters: ParsedSearchFilters): boolean {
@@ -143,7 +228,7 @@ function hasInvertedRange(filters: ParsedSearchFilters): boolean {
   return invertedDates || invertedPrices;
 }
 
-function hasDuplicateEventCode(eventCode: string, excludeEventId?: string): boolean {
+function hasDuplicateEventCodeInMemory(eventCode: string, excludeEventId?: string): boolean {
   const normalizedTarget = eventCode.trim().toLowerCase();
   for (const [id, event] of eventsStore.entries()) {
     if (id !== excludeEventId && event.eventCode.trim().toLowerCase() === normalizedTarget) {
@@ -153,101 +238,10 @@ function hasDuplicateEventCode(eventCode: string, excludeEventId?: string): bool
   return false;
 }
 
-export function listUpcomingEvents(nowMs: number = Date.now()): EventRecord[] {
-  return queryUpcomingEvents(nowMs, () => true);
+function calculateTotalPrice(ticketPrice: number, tickets: number): number {
+  return Number((ticketPrice * tickets).toFixed(2));
 }
 
-export function searchEvents(
-  query: SearchEventsQuery = {},
-  nowMs: number = Date.now()
-): EventRecord[] {
-  const filters = parseSearchFilters(query, (message) => {
-    throw new EventError(400, message);
-  });
-
-  if (hasInvertedRange(filters)) {
-    return [];
-  }
-
-  return queryUpcomingEvents(
-    nowMs,
-    (event) =>
-      matchesTextAndCategory(event, filters) &&
-      matchesDateRange(event, filters) &&
-      matchesPriceRange(event, filters)
-  );
-}
-
-export function createEvent(rawInput: unknown): { event: EventRecord } {
-  if (!rawInput || typeof rawInput !== 'object') {
-    throw new EventError(400, 'Request body is required');
-  }
-
-  const normalized = validateCreateEventInput(rawInput as Record<string, unknown>, (message) => {
-    throw new EventError(400, message);
-  });
-
-  if (hasDuplicateEventCode(normalized.eventCode)) {
-    throw new EventError(409, 'An event with this eventCode already exists');
-  }
-
-  const event: EventRecord = {
-    id: `evt_${eventCounter++}`,
-    ...normalized,
-  };
-
-  eventsStore.set(event.id, event);
-
-  return { event: serializeEvent(event) };
-}
-
-export function updateEvent(
-  eventId: string,
-  rawPatch: unknown,
-  nowMs: number = Date.now()
-): { event: EventRecord } {
-  const existing = eventsStore.get(eventId);
-  if (!existing) {
-    throw new EventError(404, 'Event not found');
-  }
-
-  if (!rawPatch || typeof rawPatch !== 'object' || Array.isArray(rawPatch)) {
-    throw new EventError(400, 'Request body is required');
-  }
-
-  const normalized = validateUpdateEventInput(
-    existing,
-    rawPatch as Record<string, unknown>,
-    (message) => {
-      throw new EventError(400, message);
-    }
-  );
-
-  if (new Date(normalized.dateTime).getTime() <= nowMs) {
-    throw new EventError(400, 'dateTime must be in the future');
-  }
-
-  if (hasDuplicateEventCode(normalized.eventCode, eventId)) {
-    throw new EventError(409, 'An event with this eventCode already exists');
-  }
-
-  const updated: EventRecord = {
-    id: existing.id,
-    ...normalized,
-  };
-
-  eventsStore.set(eventId, updated);
-  return { event: serializeEvent(updated) };
-}
-
-export function deleteEvent(eventId: string): void {
-  const existing = eventsStore.get(eventId);
-  if (!existing) {
-    throw new EventError(404, 'Event not found');
-  }
-
-  eventsStore.delete(eventId);
-}
 function parseAddedSeats(rawBody: unknown): number {
   if (!rawBody || typeof rawBody !== 'object' || Array.isArray(rawBody)) {
     throw new EventError(400, 'Request body is required');
@@ -257,39 +251,6 @@ function parseAddedSeats(rawBody: unknown): number {
   return parsePositiveIntegerSeats(seats, 'seats', (message) => {
     throw new EventError(400, message);
   });
-}
-
-export function addEventSeats(eventId: string, rawBody: unknown): { event: EventRecord } {
-  const existing = eventsStore.get(eventId);
-  if (!existing) {
-    throw new EventError(404, 'Event not found');
-  }
-
-  const seatsToAdd = parseAddedSeats(rawBody);
-  const updated: EventRecord = {
-    ...existing,
-    seatsAvailable: existing.seatsAvailable + seatsToAdd,
-  };
-
-  eventsStore.set(eventId, updated);
-  return { event: serializeEvent(updated) };
-}
-export interface BookingRecord {
-  id: string;
-  eventId: string;
-  userId: string;
-  tickets: number;
-  totalPrice: number;
-  status: 'confirmed' | 'cancelled';
-  bookedAt: string;
-}
-
-export const bookingsStore = new Map<string, BookingRecord>();
-
-let bookingCounter = 1;
-
-function calculateTotalPrice(ticketPrice: number, tickets: number): number {
-  return Number((ticketPrice * tickets).toFixed(2));
 }
 
 function parseRequestedTickets(rawBody: unknown): number {
@@ -303,132 +264,571 @@ function parseRequestedTickets(rawBody: unknown): number {
   });
 }
 
-function ensureBookableEvent(event: EventRecord, tickets: number, nowMs: number): void {
-  if (!isUpcomingTimestamp(event.dateTime, nowMs)) {
-    throw new EventError(400, 'Cannot book tickets for a past or started event');
+export async function listUpcomingEvents(nowMs: number = Date.now()): Promise<EventRecord[]> {
+  if (!hasDatabaseUrl()) {
+    const results: EventRecord[] = [];
+    for (const event of eventsStore.values()) {
+      if (isUpcomingTimestamp(event.dateTime, nowMs)) {
+        results.push(serializeEvent(event));
+      }
+    }
+    return results.sort(compareEventsAscendingWithTieBreak);
   }
 
-  if (event.seatsAvailable === 0 || tickets > event.seatsAvailable) {
-    throw new EventError(400, 'Insufficient seats available');
+  const nowIso = new Date(nowMs).toISOString();
+  const result = await pool.query<DbEventRow>(
+    `SELECT id, event_code, name, venue, category, date_time, ticket_price, seats_available
+     FROM events
+     WHERE date_time > $1::timestamptz`,
+    [nowIso]
+  );
+
+  return result.rows.map(mapRowToEvent).sort(compareEventsAscendingWithTieBreak);
+}
+
+export async function searchEvents(
+  query: SearchEventsQuery = {},
+  nowMs: number = Date.now()
+): Promise<EventRecord[]> {
+  const filters = parseSearchFilters(query, (message) => {
+    throw new EventError(400, message);
+  });
+
+  if (hasInvertedRange(filters)) {
+    return [];
+  }
+
+  if (!hasDatabaseUrl()) {
+    const results: EventRecord[] = [];
+    for (const event of eventsStore.values()) {
+      if (
+        isUpcomingTimestamp(event.dateTime, nowMs) &&
+        matchesTextAndCategory(event, filters) &&
+        matchesDateRange(event, filters) &&
+        matchesPriceRange(event, filters)
+      ) {
+        results.push(serializeEvent(event));
+      }
+    }
+    return results.sort(compareEventsAscendingWithTieBreak);
+  }
+
+  const params: unknown[] = [new Date(nowMs).toISOString()];
+  const conditions: string[] = ['date_time > $1::timestamptz'];
+
+  if (filters.name !== null) {
+    params.push(`%${filters.name}%`);
+    conditions.push(`lower(name) LIKE $${params.length}`);
+  }
+
+  if (filters.venue !== null) {
+    params.push(`%${filters.venue}%`);
+    conditions.push(`lower(venue) LIKE $${params.length}`);
+  }
+
+  if (filters.category !== null) {
+    params.push(filters.category);
+    conditions.push(`lower(category) = $${params.length}`);
+  }
+
+  if (filters.startDateMs !== null) {
+    params.push(new Date(filters.startDateMs).toISOString());
+    conditions.push(`date_time >= $${params.length}::timestamptz`);
+  }
+
+  if (filters.endDateMs !== null) {
+    params.push(new Date(filters.endDateMs).toISOString());
+    conditions.push(`date_time <= $${params.length}::timestamptz`);
+  }
+
+  if (filters.minPrice !== null) {
+    params.push(filters.minPrice);
+    conditions.push(`ticket_price >= $${params.length}`);
+  }
+
+  if (filters.maxPrice !== null) {
+    params.push(filters.maxPrice);
+    conditions.push(`ticket_price <= $${params.length}`);
+  }
+
+  const result = await pool.query<DbEventRow>(
+    `SELECT id, event_code, name, venue, category, date_time, ticket_price, seats_available
+     FROM events
+     WHERE ${conditions.join(' AND ')}`,
+    params
+  );
+
+  return result.rows.map(mapRowToEvent).sort(compareEventsAscendingWithTieBreak);
+}
+
+export async function createEvent(rawInput: unknown): Promise<{ event: EventRecord }> {
+  if (!rawInput || typeof rawInput !== 'object') {
+    throw new EventError(400, 'Request body is required');
+  }
+
+  const normalized = validateCreateEventInput(rawInput as Record<string, unknown>, (message) => {
+    throw new EventError(400, message);
+  });
+
+  if (!hasDatabaseUrl()) {
+    if (hasDuplicateEventCodeInMemory(normalized.eventCode)) {
+      throw new EventError(409, 'An event with this eventCode already exists');
+    }
+
+    const event: EventRecord = {
+      id: `evt_${eventCounter++}`,
+      ...normalized,
+    };
+
+    eventsStore.set(event.id, event);
+    return { event: serializeEvent(event) };
+  }
+
+  try {
+    const result = await pool.query<DbEventRow>(
+      `INSERT INTO events (event_code, name, venue, category, date_time, ticket_price, seats_available)
+       VALUES ($1, $2, $3, $4, $5::timestamptz, $6, $7)
+       RETURNING id, event_code, name, venue, category, date_time, ticket_price, seats_available`,
+      [
+        normalized.eventCode,
+        normalized.name,
+        normalized.venue,
+        normalized.category,
+        normalized.dateTime,
+        normalized.ticketPrice,
+        normalized.seatsAvailable,
+      ]
+    );
+
+    const row = result.rows[0];
+    if (!row) {
+      throw new EventError(500, 'Failed to create event');
+    }
+
+    return { event: mapRowToEvent(row) };
+  } catch (error) {
+    if (getPgErrorCode(error) === '23505') {
+      throw new EventError(409, 'An event with this eventCode already exists');
+    }
+    throw error;
   }
 }
 
-function decrementEventSeats(event: EventRecord, tickets: number): EventRecord {
-  const updatedEvent: EventRecord = {
-    ...event,
-    seatsAvailable: event.seatsAvailable - tickets,
-  };
-  eventsStore.set(event.id, updatedEvent);
-  return updatedEvent;
+export async function updateEvent(
+  eventId: string,
+  rawPatch: unknown,
+  nowMs: number = Date.now()
+): Promise<{ event: EventRecord }> {
+  if (!rawPatch || typeof rawPatch !== 'object' || Array.isArray(rawPatch)) {
+    throw new EventError(400, 'Request body is required');
+  }
+
+  if (!hasDatabaseUrl()) {
+    const existing = eventsStore.get(eventId);
+    if (!existing) {
+      throw new EventError(404, 'Event not found');
+    }
+
+    const normalized = validateUpdateEventInput(
+      existing,
+      rawPatch as Record<string, unknown>,
+      (message) => {
+        throw new EventError(400, message);
+      }
+    );
+
+    if (new Date(normalized.dateTime).getTime() <= nowMs) {
+      throw new EventError(400, 'dateTime must be in the future');
+    }
+
+    if (hasDuplicateEventCodeInMemory(normalized.eventCode, eventId)) {
+      throw new EventError(409, 'An event with this eventCode already exists');
+    }
+
+    const updated: EventRecord = {
+      id: existing.id,
+      ...normalized,
+    };
+
+    eventsStore.set(eventId, updated);
+    return { event: serializeEvent(updated) };
+  }
+
+  const existingRes = await pool.query<DbEventRow>(
+    `SELECT id, event_code, name, venue, category, date_time, ticket_price, seats_available
+     FROM events
+     WHERE id = $1`,
+    [eventId]
+  );
+
+  const existingRow = existingRes.rows[0];
+  if (!existingRow) {
+    throw new EventError(404, 'Event not found');
+  }
+
+  const existing = mapRowToEvent(existingRow);
+  const normalized = validateUpdateEventInput(
+    existing,
+    rawPatch as Record<string, unknown>,
+    (message) => {
+      throw new EventError(400, message);
+    }
+  );
+
+  if (new Date(normalized.dateTime).getTime() <= nowMs) {
+    throw new EventError(400, 'dateTime must be in the future');
+  }
+
+  try {
+    const updatedRes = await pool.query<DbEventRow>(
+      `UPDATE events
+       SET event_code = $1,
+           name = $2,
+           venue = $3,
+           category = $4,
+           date_time = $5::timestamptz,
+           ticket_price = $6,
+           seats_available = $7
+       WHERE id = $8
+       RETURNING id, event_code, name, venue, category, date_time, ticket_price, seats_available`,
+      [
+        normalized.eventCode,
+        normalized.name,
+        normalized.venue,
+        normalized.category,
+        normalized.dateTime,
+        normalized.ticketPrice,
+        normalized.seatsAvailable,
+        eventId,
+      ]
+    );
+
+    const updatedRow = updatedRes.rows[0];
+    if (!updatedRow) {
+      throw new EventError(404, 'Event not found');
+    }
+
+    return { event: mapRowToEvent(updatedRow) };
+  } catch (error) {
+    if (getPgErrorCode(error) === '23505') {
+      throw new EventError(409, 'An event with this eventCode already exists');
+    }
+    throw error;
+  }
 }
 
-function createConfirmedBooking(
-  event: EventRecord,
-  userId: string,
-  tickets: number,
-  nowMs: number
-): BookingRecord {
-  const booking: BookingRecord = {
-    id: `bkg_${bookingCounter++}`,
-    eventId: event.id,
-    userId,
-    tickets,
-    totalPrice: calculateTotalPrice(event.ticketPrice, tickets),
-    status: 'confirmed',
-    bookedAt: new Date(nowMs).toISOString(),
-  };
+export async function deleteEvent(eventId: string): Promise<void> {
+  if (!hasDatabaseUrl()) {
+    const existing = eventsStore.get(eventId);
+    if (!existing) {
+      throw new EventError(404, 'Event not found');
+    }
+    eventsStore.delete(eventId);
+    return;
+  }
 
-  bookingsStore.set(booking.id, booking);
-  return booking;
+  const result = await pool.query(
+    `DELETE FROM events
+     WHERE id = $1
+     RETURNING id`,
+    [eventId]
+  );
+
+  if (result.rowCount === 0) {
+    throw new EventError(404, 'Event not found');
+  }
 }
 
-export function bookEvent(
+export async function addEventSeats(eventId: string, rawBody: unknown): Promise<{ event: EventRecord }> {
+  const seatsToAdd = parseAddedSeats(rawBody);
+
+  if (!hasDatabaseUrl()) {
+    const existing = eventsStore.get(eventId);
+    if (!existing) {
+      throw new EventError(404, 'Event not found');
+    }
+
+    const updated: EventRecord = {
+      ...existing,
+      seatsAvailable: existing.seatsAvailable + seatsToAdd,
+    };
+
+    eventsStore.set(eventId, updated);
+    return { event: serializeEvent(updated) };
+  }
+
+  const result = await pool.query<DbEventRow>(
+    `UPDATE events
+     SET seats_available = seats_available + $1
+     WHERE id = $2
+     RETURNING id, event_code, name, venue, category, date_time, ticket_price, seats_available`,
+    [seatsToAdd, eventId]
+  );
+
+  const row = result.rows[0];
+  if (!row) {
+    throw new EventError(404, 'Event not found');
+  }
+
+  return { event: mapRowToEvent(row) };
+}
+
+export async function bookEvent(
   eventId: string,
   userId: string,
   rawBody: unknown,
   nowMs: number = Date.now()
-): { booking: BookingRecord } {
-  const existing = eventsStore.get(eventId);
-  if (!existing) {
-    throw new EventError(404, 'Event not found');
-  }
-
+): Promise<{ booking: BookingRecord }> {
   const tickets = parseRequestedTickets(rawBody);
-  ensureBookableEvent(existing, tickets, nowMs);
-  decrementEventSeats(existing, tickets);
-  const booking = createConfirmedBooking(existing, userId, tickets, nowMs);
 
-  return { booking };
-}
-export interface BookingEventSummary {
-  eventCode: string;
-  name: string;
-  venue: string;
-  category: EventCategory;
-  dateTime: string;
-  ticketPrice: number;
-}
+  if (!hasDatabaseUrl()) {
+    const existing = eventsStore.get(eventId);
+    if (!existing) {
+      throw new EventError(404, 'Event not found');
+    }
 
-export interface UserBookingView extends BookingRecord {
-  event: BookingEventSummary | null;
-}
+    if (!isUpcomingTimestamp(existing.dateTime, nowMs)) {
+      throw new EventError(400, 'Cannot book tickets for a past or started event');
+    }
 
-function toUserBookingView(booking: BookingRecord): UserBookingView {
-  const linkedEvent = eventsStore.get(booking.eventId);
+    if (existing.seatsAvailable === 0 || tickets > existing.seatsAvailable) {
+      throw new EventError(400, 'Insufficient seats available');
+    }
 
-  return {
-    ...booking,
-    event: linkedEvent
-      ? {
-          eventCode: linkedEvent.eventCode,
-          name: linkedEvent.name,
-          venue: linkedEvent.venue,
-          category: linkedEvent.category,
-          dateTime: linkedEvent.dateTime,
-          ticketPrice: linkedEvent.ticketPrice,
-        }
-      : null,
-  };
-}
+    eventsStore.set(eventId, {
+      ...existing,
+      seatsAvailable: existing.seatsAvailable - tickets,
+    });
 
-export function getUserBookings(userId: string): UserBookingView[] {
-  return Array.from(bookingsStore.values())
-    .filter((booking) => booking.userId === userId)
-    .sort((a, b) => a.bookedAt.localeCompare(b.bookedAt) || a.id.localeCompare(b.id))
-    .map(toUserBookingView);
-}
-function assertBookingCancellable(
-  booking: BookingRecord | undefined,
-  event: EventRecord | undefined,
-  userId: string
-): asserts booking is BookingRecord {
-  if (!booking) {
-    throw new EventError(404, 'Booking not found');
+    const booking: BookingRecord = {
+      id: `bkg_${bookingCounter++}`,
+      eventId: existing.id,
+      userId,
+      tickets,
+      totalPrice: calculateTotalPrice(existing.ticketPrice, tickets),
+      status: 'confirmed',
+      bookedAt: new Date(nowMs).toISOString(),
+    };
+
+    bookingsStore.set(booking.id, booking);
+    return { booking };
   }
 
-  if (booking.userId !== userId) {
-    throw new EventError(403, 'You are not authorized to cancel this booking');
-  }
+  return withTransaction(async (client) => {
+    const eventRes = await client.query<DbEventRow>(
+      `SELECT id, event_code, name, venue, category, date_time, ticket_price, seats_available
+       FROM events
+       WHERE id = $1
+       FOR UPDATE`,
+      [eventId]
+    );
 
-  if (booking.status === 'cancelled') {
-    throw new EventError(409, 'Booking is already cancelled');
-  }
+    const eventRow = eventRes.rows[0];
+    if (!eventRow) {
+      throw new EventError(404, 'Event not found');
+    }
 
-  if (event && Date.parse(event.dateTime) <= Date.now()) {
-    throw new EventError(400, 'Cannot cancel booking for an event that has already started');
-  }
+    const event = mapRowToEvent(eventRow);
+    if (!isUpcomingTimestamp(event.dateTime, nowMs)) {
+      throw new EventError(400, 'Cannot book tickets for a past or started event');
+    }
+
+    const decrementedRes = await client.query<DbEventRow>(
+      `UPDATE events
+       SET seats_available = seats_available - $1
+       WHERE id = $2 AND seats_available >= $1
+       RETURNING id, event_code, name, venue, category, date_time, ticket_price, seats_available`,
+      [tickets, eventId]
+    );
+
+    if (decrementedRes.rowCount === 0) {
+      throw new EventError(400, 'Insufficient seats available');
+    }
+
+    const totalPrice = calculateTotalPrice(event.ticketPrice, tickets);
+    const bookedAt = new Date(nowMs).toISOString();
+
+    const bookingRes = await client.query<DbBookingRow>(
+      `INSERT INTO bookings (event_id, user_id, tickets, total_price, status, booked_at)
+       VALUES ($1, $2, $3, $4, $5, $6::timestamptz)
+       RETURNING id, event_id, user_id, tickets, total_price, status, booked_at`,
+      [eventId, userId, tickets, totalPrice, 'confirmed', bookedAt]
+    );
+
+    const bookingRow = bookingRes.rows[0];
+    if (!bookingRow) {
+      throw new EventError(500, 'Failed to create booking');
+    }
+
+    return { booking: mapRowToBooking(bookingRow) };
+  });
 }
 
-export function cancelBooking(bookingId: string, userId: string): BookingRecord {
-  const booking = bookingsStore.get(bookingId);
-  const event = booking ? eventsStore.get(booking.eventId) : undefined;
-
-  assertBookingCancellable(booking, event, userId);
-
-  booking.status = 'cancelled';
-  if (event) {
-    event.seatsAvailable += booking.tickets;
+export async function getUserBookings(userId: string): Promise<UserBookingView[]> {
+  if (!hasDatabaseUrl()) {
+    return Array.from(bookingsStore.values())
+      .filter((booking) => booking.userId === userId)
+      .sort((a, b) => a.bookedAt.localeCompare(b.bookedAt) || a.id.localeCompare(b.id))
+      .map((booking) => {
+        const linkedEvent = eventsStore.get(booking.eventId);
+        return {
+          ...booking,
+          event: linkedEvent
+            ? {
+                eventCode: linkedEvent.eventCode,
+                name: linkedEvent.name,
+                venue: linkedEvent.venue,
+                category: linkedEvent.category,
+                dateTime: linkedEvent.dateTime,
+                ticketPrice: linkedEvent.ticketPrice,
+              }
+            : null,
+        };
+      });
   }
 
-  return { ...booking };
+  const result = await pool.query<DbUserBookingJoinedRow>(
+    `SELECT b.id,
+            b.event_id,
+            b.user_id,
+            b.tickets,
+            b.total_price,
+            b.status,
+            b.booked_at,
+            e.event_code,
+            e.name AS event_name,
+            e.venue AS event_venue,
+            e.category AS event_category,
+            e.date_time AS event_date_time,
+            e.ticket_price AS event_ticket_price
+     FROM bookings b
+     LEFT JOIN events e ON e.id = b.event_id
+     WHERE b.user_id = $1
+     ORDER BY b.booked_at ASC, b.id ASC`,
+    [userId]
+  );
+
+  return result.rows.map((row) => {
+    const base = mapRowToBooking(row);
+    const hasEvent =
+      row.event_code !== null &&
+      row.event_name !== null &&
+      row.event_venue !== null &&
+      row.event_category !== null &&
+      row.event_date_time !== null &&
+      row.event_ticket_price !== null;
+
+    return {
+      ...base,
+      event: hasEvent
+        ? {
+            eventCode: row.event_code!,
+            name: row.event_name!,
+            venue: row.event_venue!,
+            category: row.event_category!,
+            dateTime: toIsoString(row.event_date_time!),
+            ticketPrice: Number(row.event_ticket_price!),
+          }
+        : null,
+    };
+  });
+}
+
+export async function cancelBooking(
+  bookingId: string,
+  userId: string,
+  nowMs: number = Date.now()
+): Promise<BookingRecord> {
+  if (!hasDatabaseUrl()) {
+    const booking = bookingsStore.get(bookingId);
+    if (!booking) {
+      throw new EventError(404, 'Booking not found');
+    }
+
+    if (booking.userId !== userId) {
+      throw new EventError(403, 'You are not authorized to cancel this booking');
+    }
+
+    if (booking.status === 'cancelled') {
+      throw new EventError(409, 'Booking is already cancelled');
+    }
+
+    const event = eventsStore.get(booking.eventId);
+    if (event && Date.parse(event.dateTime) <= nowMs) {
+      throw new EventError(400, 'Cannot cancel booking for an event that has already started');
+    }
+
+    booking.status = 'cancelled';
+    if (event) {
+      event.seatsAvailable += booking.tickets;
+    }
+
+    return { ...booking };
+  }
+
+  return withTransaction(async (client) => {
+    const bookingRes = await client.query<DbBookingRow>(
+      `SELECT id, event_id, user_id, tickets, total_price, status, booked_at
+       FROM bookings
+       WHERE id = $1
+       FOR UPDATE`,
+      [bookingId]
+    );
+
+    const bookingRow = bookingRes.rows[0];
+    if (!bookingRow) {
+      throw new EventError(404, 'Booking not found');
+    }
+
+    const booking = mapRowToBooking(bookingRow);
+    if (booking.userId !== userId) {
+      throw new EventError(403, 'You are not authorized to cancel this booking');
+    }
+
+    if (booking.status === 'cancelled') {
+      throw new EventError(409, 'Booking is already cancelled');
+    }
+
+    if (booking.eventId) {
+      const eventRes = await client.query<{ id: string | number; date_time: string | Date }>(
+        `SELECT id, date_time
+         FROM events
+         WHERE id = $1
+         FOR UPDATE`,
+        [booking.eventId]
+      );
+
+      const eventRow = eventRes.rows[0];
+      if (eventRow && Date.parse(toIsoString(eventRow.date_time)) <= nowMs) {
+        throw new EventError(
+          400,
+          'Cannot cancel booking for an event that has already started'
+        );
+      }
+    }
+
+    const cancelledRes = await client.query<DbBookingRow>(
+      `UPDATE bookings
+       SET status = 'cancelled'
+       WHERE id = $1 AND user_id = $2 AND status = 'confirmed'
+       RETURNING id, event_id, user_id, tickets, total_price, status, booked_at`,
+      [bookingId, userId]
+    );
+
+    const cancelledRow = cancelledRes.rows[0];
+    if (!cancelledRow) {
+      throw new EventError(409, 'Booking is already cancelled');
+    }
+
+    if (cancelledRow.event_id !== null) {
+      await client.query(
+        `UPDATE events
+         SET seats_available = seats_available + $1
+         WHERE id = $2`,
+        [booking.tickets, String(cancelledRow.event_id)]
+      );
+    }
+
+    return mapRowToBooking(cancelledRow);
+  });
 }
