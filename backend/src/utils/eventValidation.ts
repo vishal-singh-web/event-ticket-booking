@@ -1,3 +1,5 @@
+import type { EventRecord } from '../services/eventService.js';
+
 export type EventCategory = 'concert' | 'conference' | 'sports' | 'theatre';
 
 export interface NormalizedEventInput {
@@ -22,6 +24,47 @@ const MAX_TEXT_LENGTH = 200;
 const ISO_8601_WITH_OFFSET_OR_Z =
   /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
 
+const UPDATE_KEYS = [
+  'eventCode',
+  'name',
+  'venue',
+  'category',
+  'dateTime',
+  'ticketPrice',
+  'seatsAvailable',
+] as const;
+
+export function hasUpdateFields(rawPatch: Record<string, unknown>): boolean {
+  return UPDATE_KEYS.some((key) => key in rawPatch && rawPatch[key] !== undefined);
+}
+
+export function validateUpdateEventInput(
+  existing: EventRecord,
+  rawPatch: Record<string, unknown>,
+  onInvalid: (message: string) => never
+): NormalizedEventInput {
+  if (!hasUpdateFields(rawPatch)) {
+    onInvalid('Update payload cannot be empty');
+  }
+
+  const candidate: Record<string, unknown> = {
+    eventCode: existing.eventCode,
+    name: existing.name,
+    venue: existing.venue,
+    category: existing.category,
+    dateTime: existing.dateTime,
+    ticketPrice: existing.ticketPrice,
+    seatsAvailable: existing.seatsAvailable,
+  };
+
+  for (const key of UPDATE_KEYS) {
+    if (key in rawPatch && rawPatch[key] !== undefined) {
+      candidate[key] = rawPatch[key];
+    }
+  }
+
+  return validateCreateEventInput(candidate, onInvalid);
+}
 export function trimRequiredString(value: unknown, maxLength: number): string | null {
   if (typeof value !== 'string') {
     return null;

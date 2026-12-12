@@ -2,6 +2,7 @@ import type { NextFunction, Request, Response } from 'express';
 import * as eventService from '../services/eventService.js';
 import { createEvent, deleteEvent, EventError, updateEvent } from '../services/eventService.js';
 
+
 function handleEventError(err: unknown, res: Response, next: NextFunction): void {
   if (err instanceof EventError) {
     res.status(err.statusCode).json({ error: err.message });
@@ -41,7 +42,6 @@ export function createEventController(req: Request, res: Response, next: NextFun
     handleEventError(err, res, next);
   }
 }
-
 export function updateEventController(req: Request, res: Response, next: NextFunction): void {
   try {
     const id = req.params.id;
@@ -65,8 +65,8 @@ export function deleteEventController(req: Request, res: Response, next: NextFun
       return;
     }
 
-    deleteEvent(id);
-    res.status(200).json({ deleted: true, id });
+    const result = deleteEvent(id);
+    res.status(200).json({ deleted: true, id: req.params.id });
   } catch (err) {
     handleEventError(err, res, next);
   }

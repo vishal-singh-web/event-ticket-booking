@@ -8,6 +8,7 @@ import {
   type ParsedSearchFilters,
   type SearchEventsQuery,
 } from '../utils/eventSearchQuery.js';
+import { validateUpdateEventInput } from '../utils/eventValidation.js';
 
 export type { EventCategory, SearchEventsQuery };
 
@@ -154,10 +155,7 @@ function hasInvertedRange(filters: ParsedSearchFilters): boolean {
 function hasDuplicateEventCode(eventCode: string, excludeEventId?: string): boolean {
   const normalizedTarget = eventCode.trim().toLowerCase();
   for (const [id, event] of eventsStore.entries()) {
-    if (excludeEventId !== undefined && id === excludeEventId) {
-      continue;
-    }
-    if (event.eventCode.trim().toLowerCase() === normalizedTarget) {
+    if (id !== excludeEventId && event.eventCode.trim().toLowerCase() === normalizedTarget) {
       return true;
     }
   }
@@ -327,26 +325,28 @@ export function updateEvent(
     throw new EventError(400, 'Request body is required');
   }
 
-  const patchObj = rawPatch as Record<string, unknown>;
-  const hasAnyKnownField = (
-    [
-      'eventCode',
-      'name',
-      'venue',
-      'category',
-      'dateTime',
-      'ticketPrice',
-      'seatsAvailable',
-    ] as const
-  ).some((key) => key in patchObj && patchObj[key] !== undefined);
+  const normalized = validateUpdateEventInput(
+    existing,
+    rawPatch as Record<string, unknown>,
+    (message) => {
+      throw new EventError(400, message);
+    }
+  );
 
-  if (!hasAnyKnownField) {
-    throw new EventError(400, 'Update payload cannot be empty');
+  if (new Date(normalized.dateTime).getTime() <= nowMs) {
+    throw new EventError(400, 'dateTime must be in the future');
   }
 
-  const updated = mergeEventUpdate(existing, patchObj, nowMs);
-  eventsStore.set(eventId, updated);
+  if (hasDuplicateEventCode(normalized.eventCode, eventId)) {
+    throw new EventError(409, 'An event with this eventCode already exists');
+  }
 
+  const updated: EventRecord = {
+    id: existing.id,
+    ...normalized,
+  };
+
+  eventsStore.set(eventId, updated);
   return { event: serializeEvent(updated) };
 }
 
