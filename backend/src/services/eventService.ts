@@ -8,7 +8,8 @@ import {
   type ParsedSearchFilters,
   type SearchEventsQuery,
 } from '../utils/eventSearchQuery.js';
-import { validateUpdateEventInput } from '../utils/eventValidation.js';
+import { validateUpdateEventInput,parsePositiveIntegerSeats } from '../utils/eventValidation.js';
+
 
 export type { EventCategory, SearchEventsQuery };
 
@@ -364,11 +365,9 @@ function parseAddedSeats(rawBody: unknown): number {
   }
 
   const seats = (rawBody as Record<string, unknown>).seats;
-  if (typeof seats !== 'number' || !Number.isFinite(seats) || !Number.isInteger(seats) || seats <= 0) {
-    throw new EventError(400, 'seats must be a positive integer');
-  }
-
-  return seats;
+  return parsePositiveIntegerSeats(seats, 'seats', (message) => {
+    throw new EventError(400, message);
+  });
 }
 
 export function addEventSeats(eventId: string, rawBody: unknown): { event: EventRecord } {

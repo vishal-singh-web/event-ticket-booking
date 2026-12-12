@@ -167,3 +167,13 @@ export function validateCreateEventInput(
     seatsAvailable,
   };
 }
+export function parsePositiveIntegerSeats(
+  value: unknown,
+  fieldName: string,
+  onInvalid: (message: string) => never
+): number {
+  if (typeof value !== 'number' || !Number.isFinite(value) || !Number.isInteger(value) || value <= 0) {
+    onInvalid(`${fieldName} must be a positive integer`);
+  }
+  return value as number;
+}
