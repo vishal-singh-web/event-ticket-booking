@@ -1,4 +1,3 @@
-// src/services/eventService.ts
 import {
   validateCreateEventInput,
   type EventCategory,
@@ -16,7 +15,27 @@ export interface EventRecord extends NormalizedEventInput {
   id: string;
 }
 
+export interface UpdateEventInput {
+  eventCode?: unknown;
+  name?: unknown;
+  venue?: unknown;
+  category?: unknown;
+  dateTime?: unknown;
+  ticketPrice?: unknown;
+  seatsAvailable?: unknown;
+}
+
 type EventPredicate = (event: EventRecord) => boolean;
+
+const ALLOWED_CATEGORIES: ReadonlySet<string> = new Set([
+  'concert',
+  'conference',
+  'sports',
+  'theatre',
+]);
+
+const ISO_8601_WITH_OFFSET_OR_Z =
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
 
 export class EventError extends Error {
   public readonly statusCode: number;
@@ -132,14 +151,118 @@ function hasInvertedRange(filters: ParsedSearchFilters): boolean {
   return invertedDates || invertedPrices;
 }
 
-function hasDuplicateEventCode(eventCode: string): boolean {
-  const normalizedTarget = eventCode.toLowerCase();
-  for (const event of eventsStore.values()) {
-    if (event.eventCode.toLowerCase() === normalizedTarget) {
+function hasDuplicateEventCode(eventCode: string, excludeEventId?: string): boolean {
+  const normalizedTarget = eventCode.trim().toLowerCase();
+  for (const [id, event] of eventsStore.entries()) {
+    if (excludeEventId !== undefined && id === excludeEventId) {
+      continue;
+    }
+    if (event.eventCode.trim().toLowerCase() === normalizedTarget) {
       return true;
     }
   }
   return false;
+}
+
+function parseNonEmptyTrimmedString(value: unknown, fieldName: string): string {
+  if (typeof value !== 'string') {
+    throw new EventError(400, `${fieldName} must be a non-empty string`);
+  }
+  const trimmed = value.trim();
+  if (trimmed.length === 0) {
+    throw new EventError(400, `${fieldName} cannot be empty`);
+  }
+  return trimmed;
+}
+
+function parseUpdatedCategory(value: unknown): EventCategory {
+  if (typeof value !== 'string') {
+    throw new EventError(400, 'category must be a valid event category');
+  }
+  const normalized = value.trim().toLowerCase();
+  if (!ALLOWED_CATEGORIES.has(normalized)) {
+    throw new EventError(400, 'category is not supported');
+  }
+  return normalized as EventCategory;
+}
+
+function parseUpdatedDateTime(value: unknown, nowMs: number): string {
+  if (typeof value !== 'string') {
+    throw new EventError(400, 'dateTime must be a valid ISO-8601 timestamp');
+  }
+  const trimmed = value.trim();
+  if (!ISO_8601_WITH_OFFSET_OR_Z.test(trimmed)) {
+    throw new EventError(400, 'dateTime must be a valid ISO-8601 timestamp');
+  }
+  const parsedMs = Date.parse(trimmed);
+  if (Number.isNaN(parsedMs)) {
+    throw new EventError(400, 'dateTime must be a valid ISO-8601 timestamp');
+  }
+  if (parsedMs <= nowMs) {
+    throw new EventError(400, 'dateTime must be in the future');
+  }
+  return trimmed;
+}
+
+function parseUpdatedTicketPrice(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
+    throw new EventError(400, 'ticketPrice must be a positive number');
+  }
+  return value;
+}
+
+function parseUpdatedSeatsAvailable(value: unknown): number {
+  if (
+    typeof value !== 'number' ||
+    !Number.isFinite(value) ||
+    !Number.isInteger(value) ||
+    value <= 0
+  ) {
+    throw new EventError(400, 'seatsAvailable must be a positive integer');
+  }
+  return value;
+}
+
+function mergeEventUpdate(
+  existing: EventRecord,
+  rawPatch: Record<string, unknown>,
+  nowMs: number
+): EventRecord {
+  const next: EventRecord = { ...existing };
+
+  if ('eventCode' in rawPatch && rawPatch.eventCode !== undefined) {
+    const nextCode = parseNonEmptyTrimmedString(rawPatch.eventCode, 'eventCode');
+    if (hasDuplicateEventCode(nextCode, existing.id)) {
+      throw new EventError(409, 'An event with this eventCode already exists');
+    }
+    next.eventCode = nextCode;
+  }
+
+  if ('name' in rawPatch && rawPatch.name !== undefined) {
+    next.name = parseNonEmptyTrimmedString(rawPatch.name, 'name');
+  }
+
+  if ('venue' in rawPatch && rawPatch.venue !== undefined) {
+    next.venue = parseNonEmptyTrimmedString(rawPatch.venue, 'venue');
+  }
+
+  if ('category' in rawPatch && rawPatch.category !== undefined) {
+    next.category = parseUpdatedCategory(rawPatch.category);
+  }
+
+  if ('dateTime' in rawPatch && rawPatch.dateTime !== undefined) {
+    next.dateTime = parseUpdatedDateTime(rawPatch.dateTime, nowMs);
+  }
+
+  if ('ticketPrice' in rawPatch && rawPatch.ticketPrice !== undefined) {
+    next.ticketPrice = parseUpdatedTicketPrice(rawPatch.ticketPrice);
+  }
+
+  if ('seatsAvailable' in rawPatch && rawPatch.seatsAvailable !== undefined) {
+    next.seatsAvailable = parseUpdatedSeatsAvailable(rawPatch.seatsAvailable);
+  }
+
+  return next;
 }
 
 export function listUpcomingEvents(nowMs: number = Date.now()): EventRecord[] {
@@ -188,4 +311,50 @@ export function createEvent(rawInput: unknown): { event: EventRecord } {
   eventsStore.set(event.id, event);
 
   return { event: serializeEvent(event) };
+}
+
+export function updateEvent(
+  eventId: string,
+  rawPatch: unknown,
+  nowMs: number = Date.now()
+): { event: EventRecord } {
+  const existing = eventsStore.get(eventId);
+  if (!existing) {
+    throw new EventError(404, 'Event not found');
+  }
+
+  if (!rawPatch || typeof rawPatch !== 'object' || Array.isArray(rawPatch)) {
+    throw new EventError(400, 'Request body is required');
+  }
+
+  const patchObj = rawPatch as Record<string, unknown>;
+  const hasAnyKnownField = (
+    [
+      'eventCode',
+      'name',
+      'venue',
+      'category',
+      'dateTime',
+      'ticketPrice',
+      'seatsAvailable',
+    ] as const
+  ).some((key) => key in patchObj && patchObj[key] !== undefined);
+
+  if (!hasAnyKnownField) {
+    throw new EventError(400, 'Update payload cannot be empty');
+  }
+
+  const updated = mergeEventUpdate(existing, patchObj, nowMs);
+  eventsStore.set(eventId, updated);
+
+  return { event: serializeEvent(updated) };
+}
+
+export function deleteEvent(eventId: string): void {
+  const existing = eventsStore.get(eventId);
+  if (!existing) {
+    throw new EventError(404, 'Event not found');
+  }
+
+  eventsStore.delete(eventId);
 }

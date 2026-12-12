@@ -1,11 +1,12 @@
-// src/app.ts
 import express from 'express';
 import type { NextFunction, Request, Response } from 'express';
 import { loginController, registerController } from './controllers/authController.js';
 import {
   createEventController,
+  deleteEventController,
   listEventsController,
   searchEventsController,
+  updateEventController,
 } from './controllers/eventController.js';
 import { requireAdmin, requireAuth } from './middleware/auth.js';
 
@@ -30,12 +31,14 @@ export function createApp() {
     res.status(200).json({ user: req.user, bookings: [] });
   });
 
-  // Public event routes
+  // Public event routes (/search registered before /:id)
   app.get('/api/events/search', searchEventsController);
   app.get('/api/events', listEventsController);
 
-  // Admin event creation route
+  // Admin event routes
   app.post('/api/events', requireAuth, requireAdmin, createEventController);
+  app.put('/api/events/:id', requireAuth, requireAdmin, updateEventController);
+  app.delete('/api/events/:id', requireAuth, requireAdmin, deleteEventController);
 
   app.use((_err: unknown, _req: Request, res: Response, _next: NextFunction) => {
     res.status(500).json({ error: 'Internal server error' });
