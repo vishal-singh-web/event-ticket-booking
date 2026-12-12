@@ -3,6 +3,7 @@ import type { NextFunction, Request, Response } from 'express';
 import { loginController, registerController } from './controllers/authController.js';
 import {
   addEventSeatsController,
+  bookEventController,
   createEventController,
   deleteEventController,
   listEventsController,
@@ -29,6 +30,7 @@ export function createApp() {
   app.post('/api/auth/login', loginController);
 
   // Protected user booking route
+  app.post('/api/events/:id/book', requireAuth, bookEventController);
   app.get('/api/bookings/me', requireAuth, (req, res) => {
     res.status(200).json({ user: req.user, bookings: [] });
   });

@@ -1,7 +1,13 @@
 import type { NextFunction, Request, Response } from 'express';
 import * as eventService from '../services/eventService.js';
-import { createEvent, deleteEvent, EventError, updateEvent,addEventSeats } from '../services/eventService.js';
-
+import {
+  addEventSeats,
+  bookEvent,
+  createEvent,
+  deleteEvent,
+  EventError,
+  updateEvent,
+} from '../services/eventService.js';
 function handleEventError(err: unknown, res: Response, next: NextFunction): void {
   if (err instanceof EventError) {
     res.status(err.statusCode).json({ error: err.message });
@@ -79,6 +85,30 @@ export function addEventSeatsController(req: Request, res: Response, next: NextF
     }
     const result = addEventSeats(id, req.body);
     res.status(200).json(result);
+  } catch (err) {
+    handleEventError(err, res, next);
+  }
+}
+export function bookEventController(req: Request, res: Response, next: NextFunction): void {
+  try {
+    const eventid = req.params.id;
+    if (typeof eventid !== 'string') {
+      res.status(400).json({ error: 'Invalid event id' });
+      return;
+    }
+    const userid = req.params.id;
+    if (typeof userid !== 'string') {
+      res.status(400).json({ error: 'Invalid event id' });
+      return;
+    }
+    const userId = req.user?.sub ?? userid;
+    if (!userId || typeof userId !== 'string') {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+    
+    const result = bookEvent(eventid, userId, req.body);
+    res.status(201).json(result);
   } catch (err) {
     handleEventError(err, res, next);
   }

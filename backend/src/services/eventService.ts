@@ -354,3 +354,61 @@ export interface BookingRecord {
 }
 
 export const bookingsStore = new Map<string, BookingRecord>();
+
+let bookingCounter = 1;
+
+function calculateTotalPrice(ticketPrice: number, tickets: number): number {
+  return Number((ticketPrice * tickets).toFixed(2));
+}
+
+function parseRequestedTickets(rawBody: unknown): number {
+  if (!rawBody || typeof rawBody !== 'object' || Array.isArray(rawBody)) {
+    throw new EventError(400, 'Request body is required');
+  }
+
+  const tickets = (rawBody as Record<string, unknown>).tickets;
+  return parsePositiveIntegerSeats(tickets, 'tickets', (message) => {
+    throw new EventError(400, message);
+  });
+}
+
+export function bookEvent(
+  eventId: string,
+  userId: string,
+  rawBody: unknown,
+  nowMs: number = Date.now()
+): { booking: BookingRecord } {
+  const existing = eventsStore.get(eventId);
+  if (!existing) {
+    throw new EventError(404, 'Event not found');
+  }
+
+  const tickets = parseRequestedTickets(rawBody);
+
+  if (!isUpcomingTimestamp(existing.dateTime, nowMs)) {
+    throw new EventError(400, 'Cannot book tickets for a past or started event');
+  }
+
+  if (existing.seatsAvailable === 0 || tickets > existing.seatsAvailable) {
+    throw new EventError(400, 'Insufficient seats available');
+  }
+
+  const updatedEvent: EventRecord = {
+    ...existing,
+    seatsAvailable: existing.seatsAvailable - tickets,
+  };
+  eventsStore.set(eventId, updatedEvent);
+
+  const booking: BookingRecord = {
+    id: `bkg_${bookingCounter++}`,
+    eventId,
+    userId,
+    tickets,
+    totalPrice: calculateTotalPrice(existing.ticketPrice, tickets),
+    status: 'confirmed',
+    bookedAt: new Date(nowMs).toISOString(),
+  };
+
+  bookingsStore.set(booking.id, booking);
+  return { booking };
+}
