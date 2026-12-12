@@ -28,12 +28,14 @@ function buildEvent(overrides: Partial<eventService.EventRecord> = {}): eventSer
 
 describe('GET /api/events', () => {
   let app: ReturnType<typeof createApp>;
+  let authHeader: string;
 
   beforeEach(async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-12-12T00:00:00.000Z'));
     await resetTestDb();
     app = createApp();
+    authHeader = `Bearer ${makeToken({ sub: 'usr_1', email: 'user@example.com', role: 'USER' })}`;
   });
 
   afterEach(() => {
@@ -42,10 +44,25 @@ describe('GET /api/events', () => {
   });
 
   describe('Access and authorization headers', () => {
-    it('returns 200 OK for unauthenticated requests', async () => {
-      const res = await request(app).get('/api/events');
-      expect(res.status).toBe(200);
-      expect(res.body).toEqual({ events: [] });
+    it('returns 401 for missing, malformed, tampered, or expired token', async () => {
+      const expiredToken = makeToken(
+        { sub: 'usr_1', email: 'user@example.com', role: 'USER' },
+        { expiresIn: -60 }
+      );
+      const validToken = makeToken({ sub: 'usr_1', email: 'user@example.com', role: 'USER' });
+
+      const responses = await Promise.all([
+        request(app).get('/api/events'),
+        request(app).get('/api/events').set('Authorization', 'Token abc.def.ghi'),
+        request(app)
+          .get('/api/events')
+          .set('Authorization', `Bearer ${validToken.slice(0, -4)}zzzz`),
+        request(app).get('/api/events').set('Authorization', `Bearer ${expiredToken}`),
+      ]);
+
+      for (const res of responses) {
+        expect(res.status).toBe(401);
+      }
     });
 
     it('returns 200 OK for authenticated USER and ADMIN tokens', async () => {
@@ -68,34 +85,11 @@ describe('GET /api/events', () => {
       expect(adminRes.status).toBe(200);
       expect(adminRes.body.events).toHaveLength(1);
     });
-
-    it('ignores malformed or expired Authorization headers and still returns 200 OK', async () => {
-      await seedTestEvents([
-        buildEvent({ id: 'evt_1', eventCode: 'EV-1', dateTime: '2026-12-13T12:00:00.000Z' }),
-      ]);
-
-      const expiredToken = makeToken(
-        { sub: 'usr_1', email: 'user@example.com', role: 'USER' },
-        { expiresIn: -60 }
-      );
-
-      const malformedRes = await request(app)
-        .get('/api/events')
-        .set('Authorization', 'Bearer invalid.token.value');
-      expect(malformedRes.status).toBe(200);
-      expect(malformedRes.body.events).toHaveLength(1);
-
-      const expiredRes = await request(app)
-        .get('/api/events')
-        .set('Authorization', `Bearer ${expiredToken}`);
-      expect(expiredRes.status).toBe(200);
-      expect(expiredRes.body.events).toHaveLength(1);
-    });
   });
 
   describe('Empty and past-only datasets', () => {
     it('returns 200 with { events: [] } when no events exist', async () => {
-      const res = await request(app).get('/api/events');
+      const res = await request(app).get('/api/events').set('Authorization', authHeader);
       expect(res.status).toBe(200);
       expect(res.body).toEqual({ events: [] });
     });
@@ -106,7 +100,7 @@ describe('GET /api/events', () => {
         buildEvent({ id: 'evt_past_2', eventCode: 'PAST-2', dateTime: '2026-12-10T18:00:00.000Z' }),
       ]);
 
-      const res = await request(app).get('/api/events');
+      const res = await request(app).get('/api/events').set('Authorization', authHeader);
       expect(res.status).toBe(200);
       expect(res.body).toEqual({ events: [] });
     });
@@ -121,7 +115,7 @@ describe('GET /api/events', () => {
         buildEvent({ id: 'evt_now', eventCode: 'P4', dateTime: '2026-12-12T00:00:00.000Z' }),
       ]);
 
-      const res = await request(app).get('/api/events');
+      const res = await request(app).get('/api/events').set('Authorization', authHeader);
       expect(res.status).toBe(200);
       expect(res.body).toEqual({ events: [] });
     });
@@ -132,12 +126,12 @@ describe('GET /api/events', () => {
         buildEvent({
           id: 'evt_offset',
           eventCode: 'F2',
-          dateTime: '2026-12-12T07:00:00+05:30', // 01:30:00.000Z
+          dateTime: '2026-12-12T07:00:00+05:30',
         }),
         buildEvent({ id: 'evt_far_future', eventCode: 'F3', dateTime: '2027-08-15T18:00:00.000Z' }),
       ]);
 
-      const res = await request(app).get('/api/events');
+      const res = await request(app).get('/api/events').set('Authorization', authHeader);
       expect(res.status).toBe(200);
       expect(res.body.events.map((e: eventService.EventRecord) => e.id)).toEqual([
         'evt_1s_ahead',
@@ -155,7 +149,7 @@ describe('GET /api/events', () => {
         buildEvent({ id: 'evt_tie_a', eventCode: 'T1', dateTime: '2026-12-13T12:00:00.000Z' }),
       ]);
 
-      const res = await request(app).get('/api/events');
+      const res = await request(app).get('/api/events').set('Authorization', authHeader);
       expect(res.status).toBe(200);
       const ids = res.body.events.map((e: eventService.EventRecord) => e.id);
       expect(ids[0]).toBe('evt_tie_a');
@@ -179,7 +173,7 @@ describe('GET /api/events', () => {
         }),
       ]);
 
-      const res = await request(app).get('/api/events');
+      const res = await request(app).get('/api/events').set('Authorization', authHeader);
       expect(res.status).toBe(200);
       expect(res.body.events).toHaveLength(2);
       expect(res.body.events[0].seatsAvailable).toBe(0);
@@ -200,7 +194,7 @@ describe('GET /api/events', () => {
         }),
       ]);
 
-      const res = await request(app).get('/api/events');
+      const res = await request(app).get('/api/events').set('Authorization', authHeader);
       expect(res.status).toBe(200);
       expect(res.body.events[0]).toEqual({
         id: 'evt_shape',
@@ -222,7 +216,9 @@ describe('GET /api/events', () => {
         buildEvent({ id: 'evt_q', eventCode: 'Q-1', dateTime: '2026-12-14T10:00:00.000Z' }),
       ]);
 
-      const res = await request(app).get('/api/events?foo=bar&debug=true');
+      const res = await request(app)
+        .get('/api/events?foo=bar&debug=true')
+        .set('Authorization', authHeader);
       expect(res.status).toBe(200);
       expect(res.body.events).toHaveLength(1);
     });
@@ -232,7 +228,7 @@ describe('GET /api/events', () => {
         throw new Error('Simulated DB failure');
       });
 
-      const res = await request(app).get('/api/events');
+      const res = await request(app).get('/api/events').set('Authorization', authHeader);
       expect(res.status).toBe(500);
       expect(res.body.stack).toBeUndefined();
       expect(JSON.stringify(res.body)).not.toMatch(/Simulated DB failure|at \//);

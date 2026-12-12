@@ -37,9 +37,9 @@ export function createApp() {
   app.post('/api/events/:id/book', requireAuth, bookEventController);
 
 
-  // Public event routes (/search registered before /:id)
-  app.get('/api/events/search', searchEventsController);
-  app.get('/api/events', listEventsController);
+  // event routes
+  app.get('/api/events/search',requireAuth, searchEventsController);
+  app.get('/api/events',requireAuth, listEventsController);
 
   // Admin event routes
   app.post('/api/events', requireAuth, requireAdmin, createEventController);

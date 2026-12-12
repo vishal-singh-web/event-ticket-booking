@@ -99,17 +99,12 @@ export function bookEventController(req: Request, res: Response, next: NextFunct
       res.status(400).json({ error: 'Invalid event id' });
       return;
     }
-    const userid = req.params.id;
-    if (typeof userid !== 'string') {
-      res.status(400).json({ error: 'Invalid event id' });
+
+    const userId = requireAuthenticatedUserId(req, res);
+    if (!userId) {
       return;
     }
-    const userId = req.user?.sub ?? userid;
-    if (!userId || typeof userId !== 'string') {
-      res.status(401).json({ error: 'Unauthorized' });
-      return;
-    }
-    
+
     const result = bookEvent(eventid, userId, req.body);
     res.status(201).json(result);
   } catch (err) {

@@ -213,8 +213,12 @@ describe('PUT and DELETE /api/events/:id (Admin only)', () => {
       });
       expect(updated.extraField).toBeUndefined();
 
-      const listRes = await request(app).get('/api/events');
-      const other = listRes.body.events.find((e: eventService.EventRecord) => e.id === 'evt_other');
+      const listRes = await request(app)
+        .get('/api/events')
+        .set('Authorization', `Bearer ${adminToken}`);
+      const other = listRes.body.events.find(
+        (e: eventService.EventRecord) => e.id === 'evt_other'
+      );
       expect(other?.name).toBe('Untouched Event');
     });
   });
@@ -250,35 +254,37 @@ describe('PUT and DELETE /api/events/:id (Admin only)', () => {
         .set('Authorization', `Bearer ${adminToken}`);
       expect([200, 204]).toContain(delRes.status);
 
-      const listRes = await request(app).get('/api/events');
+      const listRes = await request(app)
+        .get('/api/events')
+        .set('Authorization', `Bearer ${adminToken}`);
       expect(listRes.status).toBe(200);
       expect(listRes.body.events.map((e: eventService.EventRecord) => e.id)).toEqual([
         'evt_keep',
       ]);
 
-      const repeatDel = await request(app)
-        .delete('/api/events/evt_del')
-        .set('Authorization', `Bearer ${adminToken}`);
-      expect(repeatDel.status).toBe(404);
-    });
-
-    it('returns 500 without leaking stack traces on unexpected service errors', async () => {
-      await seedTestEvents([buildEvent({ id: 'evt_1' })]);
-
-      vi.spyOn(
-        eventService as unknown as Record<string, () => unknown>,
-        'deleteEvent'
-      ).mockImplementationOnce(() => {
-        throw new Error('Simulated delete failure');
-      });
-
-      const res = await request(app)
-        .delete('/api/events/evt_1')
-        .set('Authorization', `Bearer ${adminToken}`);
-
-      expect(res.status).toBe(500);
-      expect(res.body.stack).toBeUndefined();
-      expect(JSON.stringify(res.body)).not.toMatch(/Simulated delete failure|at \//);
-    });
+    const repeatDel = await request(app)
+      .delete('/api/events/evt_del')
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(repeatDel.status).toBe(404);
   });
+
+  it('returns 500 without leaking stack traces on unexpected service errors', async () => {
+    await seedTestEvents([buildEvent({ id: 'evt_1' })]);
+
+    vi.spyOn(
+      eventService as unknown as Record<string, () => unknown>,
+      'deleteEvent'
+    ).mockImplementationOnce(() => {
+      throw new Error('Simulated delete failure');
+    });
+
+    const res = await request(app)
+      .delete('/api/events/evt_1')
+      .set('Authorization', `Bearer ${adminToken}`);
+
+    expect(res.status).toBe(500);
+    expect(res.body.stack).toBeUndefined();
+    expect(JSON.stringify(res.body)).not.toMatch(/Simulated delete failure|at \//);
+  });
+});
 });

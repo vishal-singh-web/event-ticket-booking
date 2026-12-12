@@ -110,7 +110,9 @@ describe('POST /api/bookings/:id/cancel', () => {
       expect(meRes.body.bookings[0].status).not.toBe('cancelled');
       expect(meRes.body.bookings[0].event.ticketPrice).toBe(1000);
 
-      const eventsRes = await request(app).get('/api/events');
+      const eventsRes = await request(app)
+        .get('/api/events')
+        .set('Authorization', `Bearer ${ownerToken}`);
       const event = eventsRes.body.events.find((e: { id: string }) => e.id === 'evt_own');
       expect(event.seatsAvailable).toBe(12);
     });
@@ -188,8 +190,12 @@ describe('POST /api/bookings/:id/cancel', () => {
         expect(cancelledBooking.bookedAt).toBe(originalBookedAt);
       }
 
-      const eventsAfterCancel = await request(app).get('/api/events');
-      const evt = eventsAfterCancel.body.events.find((e: { id: string }) => e.id === 'evt_valid');
+      const eventsAfterCancel = await request(app)
+        .get('/api/events')
+        .set('Authorization', `Bearer ${ownerToken}`);
+      const evt = eventsAfterCancel.body.events.find(
+        (e: { id: string }) => e.id === 'evt_valid'
+      );
       expect(evt.seatsAvailable).toBe(25);
 
       const meRes = await request(app)
@@ -203,7 +209,9 @@ describe('POST /api/bookings/:id/cancel', () => {
         .set('Authorization', `Bearer ${ownerToken}`);
       expect([400, 409]).toContain(secondCancelRes.status);
 
-      const eventsAfterSecond = await request(app).get('/api/events');
+      const eventsAfterSecond = await request(app)
+        .get('/api/events')
+        .set('Authorization', `Bearer ${ownerToken}`);
       const evtAfterSecond = eventsAfterSecond.body.events.find(
         (e: { id: string }) => e.id === 'evt_valid'
       );

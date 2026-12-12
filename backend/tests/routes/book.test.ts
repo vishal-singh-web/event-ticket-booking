@@ -124,8 +124,12 @@ describe('POST /api/events/:id/book', () => {
         expect(res.status).toBe(400);
       }
 
-      const listRes = await request(app).get('/api/events');
-      const evt = listRes.body.events.find((e: eventService.EventRecord) => e.id === 'evt_1');
+      const listRes = await request(app)
+        .get('/api/events')
+        .set('Authorization', `Bearer ${userToken}`);
+      const evt = listRes.body.events.find(
+        (e: eventService.EventRecord) => e.id === 'evt_1'
+      );
       expect(evt?.seatsAvailable).toBe(20);
     });
 

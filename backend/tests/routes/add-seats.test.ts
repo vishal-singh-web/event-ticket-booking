@@ -162,8 +162,12 @@ describe('POST /api/events/:id/add-seats (Admin only)', () => {
       const updatedSoldOut = soldOutRes.body.event ?? soldOutRes.body;
       expect(updatedSoldOut.seatsAvailable).toBe(25);
 
-      const listRes = await request(app).get('/api/events');
-      const other = listRes.body.events.find((e: eventService.EventRecord) => e.id === 'evt_other');
+      const listRes = await request(app)
+        .get('/api/events')
+        .set('Authorization', `Bearer ${adminToken}`);
+      const other = listRes.body.events.find(
+        (e: eventService.EventRecord) => e.id === 'evt_other'
+      );
       expect(other?.seatsAvailable).toBe(90);
     });
 

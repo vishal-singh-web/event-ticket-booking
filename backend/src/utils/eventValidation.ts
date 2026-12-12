@@ -38,33 +38,6 @@ export function hasUpdateFields(rawPatch: Record<string, unknown>): boolean {
   return UPDATE_KEYS.some((key) => key in rawPatch && rawPatch[key] !== undefined);
 }
 
-export function validateUpdateEventInput(
-  existing: EventRecord,
-  rawPatch: Record<string, unknown>,
-  onInvalid: (message: string) => never
-): NormalizedEventInput {
-  if (!hasUpdateFields(rawPatch)) {
-    onInvalid('Update payload cannot be empty');
-  }
-
-  const candidate: Record<string, unknown> = {
-    eventCode: existing.eventCode,
-    name: existing.name,
-    venue: existing.venue,
-    category: existing.category,
-    dateTime: existing.dateTime,
-    ticketPrice: existing.ticketPrice,
-    seatsAvailable: existing.seatsAvailable,
-  };
-
-  for (const key of UPDATE_KEYS) {
-    if (key in rawPatch && rawPatch[key] !== undefined) {
-      candidate[key] = rawPatch[key];
-    }
-  }
-
-  return validateCreateEventInput(candidate, onInvalid);
-}
 export function trimRequiredString(value: unknown, maxLength: number): string | null {
   if (typeof value !== 'string') {
     return null;
@@ -118,9 +91,14 @@ export function validatePositiveInteger(value: unknown): number | null {
   return value;
 }
 
-export function validateCreateEventInput(
+interface SeatValidationOptions {
+  minSeats: number;
+}
+
+function validateEventFields(
   raw: Record<string, unknown>,
-  onInvalid: (message: string) => never
+  onInvalid: (message: string) => never,
+  { minSeats }: SeatValidationOptions
 ): NormalizedEventInput {
   const eventCode = trimRequiredString(raw.eventCode, MAX_CODE_LENGTH);
   if (!eventCode) {
@@ -151,10 +129,19 @@ export function validateCreateEventInput(
   if (ticketPrice === null) {
     onInvalid('ticketPrice must be a positive number greater than 0');
   }
-
-  const seatsAvailable = validatePositiveInteger(raw.seatsAvailable);
-  if (seatsAvailable === null) {
-    onInvalid('seatsAvailable must be a positive integer greater than 0');
+  function parseNonNegativeInteger(value: unknown): number | null {
+    if (value === 0) {
+      return 0;
+    }
+    return validatePositiveInteger(value);
+  }
+  const seatsAvailable = parseNonNegativeInteger(raw.seatsAvailable);
+  if (seatsAvailable === null || seatsAvailable < minSeats) {
+    onInvalid(
+      minSeats > 0
+        ? 'seatsAvailable must be a positive integer greater than 0'
+        : 'seatsAvailable must be a non-negative integer'
+    );
   }
 
   return {
@@ -166,6 +153,48 @@ export function validateCreateEventInput(
     ticketPrice,
     seatsAvailable,
   };
+}
+
+export function validateCreateEventInput(
+  raw: Record<string, unknown>,
+  onInvalid: (message: string) => never
+): NormalizedEventInput {
+  return validateEventFields(raw, onInvalid, { minSeats: 1 });
+}
+
+export function validateUpdateEventInput(
+  existing: EventRecord,
+  rawPatch: Record<string, unknown>,
+  onInvalid: (message: string) => never
+): NormalizedEventInput {
+  if (!hasUpdateFields(rawPatch)) {
+    onInvalid('Update payload cannot be empty');
+  }
+
+  const candidate: Record<string, unknown> = {
+    eventCode: existing.eventCode,
+    name: existing.name,
+    venue: existing.venue,
+    category: existing.category,
+    dateTime: existing.dateTime,
+    ticketPrice: existing.ticketPrice,
+    seatsAvailable: existing.seatsAvailable,
+  };
+
+  for (const key of UPDATE_KEYS) {
+    if (key in rawPatch && rawPatch[key] !== undefined) {
+      candidate[key] = rawPatch[key];
+    }
+  }
+
+  const seatsExplicitlyUpdated =
+    'seatsAvailable' in rawPatch &&
+    rawPatch.seatsAvailable !== undefined &&
+    rawPatch.seatsAvailable !== existing.seatsAvailable;
+
+  return validateEventFields(candidate, onInvalid, {
+    minSeats: seatsExplicitlyUpdated ? 1 : 0,
+  });
 }
 export function parsePositiveIntegerSeats(
   value: unknown,

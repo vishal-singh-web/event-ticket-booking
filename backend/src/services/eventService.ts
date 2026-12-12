@@ -373,19 +373,6 @@ export interface UserBookingView extends BookingRecord {
   event: BookingEventSummary | null;
 }
 
-export interface BookingEventSummary {
-  eventCode: string;
-  name: string;
-  venue: string;
-  category: EventCategory;
-  dateTime: string;
-  ticketPrice: number;
-}
-
-export interface UserBookingView extends BookingRecord {
-  event: BookingEventSummary | null;
-}
-
 function toUserBookingView(booking: BookingRecord): UserBookingView {
   const linkedEvent = eventsStore.get(booking.eventId);
 
