@@ -358,3 +358,31 @@ export function deleteEvent(eventId: string): void {
 
   eventsStore.delete(eventId);
 }
+function parseAddedSeats(rawBody: unknown): number {
+  if (!rawBody || typeof rawBody !== 'object' || Array.isArray(rawBody)) {
+    throw new EventError(400, 'Request body is required');
+  }
+
+  const seats = (rawBody as Record<string, unknown>).seats;
+  if (typeof seats !== 'number' || !Number.isFinite(seats) || !Number.isInteger(seats) || seats <= 0) {
+    throw new EventError(400, 'seats must be a positive integer');
+  }
+
+  return seats;
+}
+
+export function addEventSeats(eventId: string, rawBody: unknown): { event: EventRecord } {
+  const existing = eventsStore.get(eventId);
+  if (!existing) {
+    throw new EventError(404, 'Event not found');
+  }
+
+  const seatsToAdd = parseAddedSeats(rawBody);
+  const updated: EventRecord = {
+    ...existing,
+    seatsAvailable: existing.seatsAvailable + seatsToAdd,
+  };
+
+  eventsStore.set(eventId, updated);
+  return { event: serializeEvent(updated) };
+}

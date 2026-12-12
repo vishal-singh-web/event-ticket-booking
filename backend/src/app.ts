@@ -2,6 +2,7 @@ import express from 'express';
 import type { NextFunction, Request, Response } from 'express';
 import { loginController, registerController } from './controllers/authController.js';
 import {
+  addEventSeatsController,
   createEventController,
   deleteEventController,
   listEventsController,
@@ -9,6 +10,7 @@ import {
   updateEventController,
 } from './controllers/eventController.js';
 import { requireAdmin, requireAuth } from './middleware/auth.js';
+
 
 export function createApp() {
   const app = express();
@@ -39,6 +41,7 @@ export function createApp() {
   app.post('/api/events', requireAuth, requireAdmin, createEventController);
   app.put('/api/events/:id', requireAuth, requireAdmin, updateEventController);
   app.delete('/api/events/:id', requireAuth, requireAdmin, deleteEventController);
+  app.post('/api/events/:id/add-seats', requireAuth, requireAdmin, addEventSeatsController);
 
   app.use((_err: unknown, _req: Request, res: Response, _next: NextFunction) => {
     res.status(500).json({ error: 'Internal server error' });

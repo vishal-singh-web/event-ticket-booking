@@ -1,7 +1,6 @@
 import type { NextFunction, Request, Response } from 'express';
 import * as eventService from '../services/eventService.js';
-import { createEvent, deleteEvent, EventError, updateEvent } from '../services/eventService.js';
-
+import { createEvent, deleteEvent, EventError, updateEvent,addEventSeats } from '../services/eventService.js';
 
 function handleEventError(err: unknown, res: Response, next: NextFunction): void {
   if (err instanceof EventError) {
@@ -67,6 +66,19 @@ export function deleteEventController(req: Request, res: Response, next: NextFun
 
     const result = deleteEvent(id);
     res.status(200).json({ deleted: true, id: req.params.id });
+  } catch (err) {
+    handleEventError(err, res, next);
+  }
+}
+export function addEventSeatsController(req: Request, res: Response, next: NextFunction): void {
+  try {
+    const id = req.params.id;
+    if (typeof id !== 'string') {
+      res.status(400).json({ error: 'Invalid event id' });
+      return;
+    }
+    const result = addEventSeats(id, req.body);
+    res.status(200).json(result);
   } catch (err) {
     handleEventError(err, res, next);
   }
