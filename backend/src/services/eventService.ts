@@ -280,7 +280,7 @@ export interface BookingRecord {
   userId: string;
   tickets: number;
   totalPrice: number;
-  status: 'confirmed';
+  status: 'confirmed' | 'cancelled';
   bookedAt: string;
 }
 
@@ -409,4 +409,30 @@ export function getUserBookings(userId: string): UserBookingView[] {
     .filter((booking) => booking.userId === userId)
     .sort((a, b) => a.bookedAt.localeCompare(b.bookedAt) || a.id.localeCompare(b.id))
     .map(toUserBookingView);
+}
+export function cancelBooking(bookingId: string, userId: string): BookingRecord {
+  const booking = bookingsStore.get(bookingId);
+  if (!booking) {
+    throw new EventError(404, 'Booking not found');
+  }
+
+  if (booking.userId !== userId) {
+    throw new EventError(403, 'You are not authorized to cancel this booking');
+  }
+
+  if (booking.status === 'cancelled') {
+    throw new EventError(409, 'Booking is already cancelled');
+  }
+
+  const event = eventsStore.get(booking.eventId);
+  if (event && Date.parse(event.dateTime) <= Date.now()) {
+    throw new EventError(400, 'Cannot cancel booking for an event that has already started');
+  }
+
+  booking.status = 'cancelled';
+  if (event) {
+    event.seatsAvailable += booking.tickets;
+  }
+
+  return { ...booking };
 }

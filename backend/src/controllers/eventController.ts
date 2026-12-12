@@ -8,7 +8,9 @@ import {
   EventError,
   getUserBookings,
   updateEvent,
+  cancelBooking
 } from '../services/eventService.js';
+
 function handleEventError(err: unknown, res: Response, next: NextFunction): void {
   if (err instanceof EventError) {
     res.status(err.statusCode).json({ error: err.message });
@@ -132,6 +134,26 @@ export function listMyBookingsController(req: Request, res: Response, next: Next
 
     const bookings = getUserBookings(userId);
     res.status(200).json({ bookings });
+  } catch (err) {
+    handleEventError(err, res, next);
+  }
+}
+export function cancelBookingController(req: Request, res: Response, next: NextFunction): void {
+  try {
+    const bookingId = req.params.id;
+    if (typeof bookingId !== 'string' || bookingId.trim().length === 0) {
+      res.status(400).json({ error: 'Invalid booking id' });
+      return;
+    }
+
+    const userId = req.user?.sub;
+    if (typeof userId !== 'string' || userId.length === 0) {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+
+    const booking = cancelBooking(bookingId, userId);
+    res.status(200).json({ booking });
   } catch (err) {
     handleEventError(err, res, next);
   }

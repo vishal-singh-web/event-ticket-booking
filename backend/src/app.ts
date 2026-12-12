@@ -4,6 +4,7 @@ import { loginController, registerController } from './controllers/authControlle
 import {
   addEventSeatsController,
   bookEventController,
+  cancelBookingController,
   createEventController,
   deleteEventController,
   listEventsController,
@@ -32,6 +33,7 @@ export function createApp() {
 
   // Protected user booking route
   app.get('/api/bookings/me', requireAuth, listMyBookingsController);
+  app.post('/api/bookings/:id/cancel', requireAuth, cancelBookingController);
   app.post('/api/events/:id/book', requireAuth, bookEventController);
 
 
