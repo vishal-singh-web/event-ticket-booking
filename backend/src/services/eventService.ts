@@ -29,16 +29,6 @@ export interface UpdateEventInput {
 
 type EventPredicate = (event: EventRecord) => boolean;
 
-const ALLOWED_CATEGORIES: ReadonlySet<string> = new Set([
-  'concert',
-  'conference',
-  'sports',
-  'theatre',
-]);
-
-const ISO_8601_WITH_OFFSET_OR_Z =
-  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
-
 export class EventError extends Error {
   public readonly statusCode: number;
 
@@ -161,65 +151,6 @@ function hasDuplicateEventCode(eventCode: string, excludeEventId?: string): bool
     }
   }
   return false;
-}
-
-function parseNonEmptyTrimmedString(value: unknown, fieldName: string): string {
-  if (typeof value !== 'string') {
-    throw new EventError(400, `${fieldName} must be a non-empty string`);
-  }
-  const trimmed = value.trim();
-  if (trimmed.length === 0) {
-    throw new EventError(400, `${fieldName} cannot be empty`);
-  }
-  return trimmed;
-}
-
-function parseUpdatedCategory(value: unknown): EventCategory {
-  if (typeof value !== 'string') {
-    throw new EventError(400, 'category must be a valid event category');
-  }
-  const normalized = value.trim().toLowerCase();
-  if (!ALLOWED_CATEGORIES.has(normalized)) {
-    throw new EventError(400, 'category is not supported');
-  }
-  return normalized as EventCategory;
-}
-
-function parseUpdatedDateTime(value: unknown, nowMs: number): string {
-  if (typeof value !== 'string') {
-    throw new EventError(400, 'dateTime must be a valid ISO-8601 timestamp');
-  }
-  const trimmed = value.trim();
-  if (!ISO_8601_WITH_OFFSET_OR_Z.test(trimmed)) {
-    throw new EventError(400, 'dateTime must be a valid ISO-8601 timestamp');
-  }
-  const parsedMs = Date.parse(trimmed);
-  if (Number.isNaN(parsedMs)) {
-    throw new EventError(400, 'dateTime must be a valid ISO-8601 timestamp');
-  }
-  if (parsedMs <= nowMs) {
-    throw new EventError(400, 'dateTime must be in the future');
-  }
-  return trimmed;
-}
-
-function parseUpdatedTicketPrice(value: unknown): number {
-  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
-    throw new EventError(400, 'ticketPrice must be a positive number');
-  }
-  return value;
-}
-
-function parseUpdatedSeatsAvailable(value: unknown): number {
-  if (
-    typeof value !== 'number' ||
-    !Number.isFinite(value) ||
-    !Number.isInteger(value) ||
-    value <= 0
-  ) {
-    throw new EventError(400, 'seatsAvailable must be a positive integer');
-  }
-  return value;
 }
 
 export function listUpcomingEvents(nowMs: number = Date.now()): EventRecord[] {
@@ -372,6 +303,45 @@ function parseRequestedTickets(rawBody: unknown): number {
   });
 }
 
+function ensureBookableEvent(event: EventRecord, tickets: number, nowMs: number): void {
+  if (!isUpcomingTimestamp(event.dateTime, nowMs)) {
+    throw new EventError(400, 'Cannot book tickets for a past or started event');
+  }
+
+  if (event.seatsAvailable === 0 || tickets > event.seatsAvailable) {
+    throw new EventError(400, 'Insufficient seats available');
+  }
+}
+
+function decrementEventSeats(event: EventRecord, tickets: number): EventRecord {
+  const updatedEvent: EventRecord = {
+    ...event,
+    seatsAvailable: event.seatsAvailable - tickets,
+  };
+  eventsStore.set(event.id, updatedEvent);
+  return updatedEvent;
+}
+
+function createConfirmedBooking(
+  event: EventRecord,
+  userId: string,
+  tickets: number,
+  nowMs: number
+): BookingRecord {
+  const booking: BookingRecord = {
+    id: `bkg_${bookingCounter++}`,
+    eventId: event.id,
+    userId,
+    tickets,
+    totalPrice: calculateTotalPrice(event.ticketPrice, tickets),
+    status: 'confirmed',
+    bookedAt: new Date(nowMs).toISOString(),
+  };
+
+  bookingsStore.set(booking.id, booking);
+  return booking;
+}
+
 export function bookEvent(
   eventId: string,
   userId: string,
@@ -384,31 +354,9 @@ export function bookEvent(
   }
 
   const tickets = parseRequestedTickets(rawBody);
+  ensureBookableEvent(existing, tickets, nowMs);
+  decrementEventSeats(existing, tickets);
+  const booking = createConfirmedBooking(existing, userId, tickets, nowMs);
 
-  if (!isUpcomingTimestamp(existing.dateTime, nowMs)) {
-    throw new EventError(400, 'Cannot book tickets for a past or started event');
-  }
-
-  if (existing.seatsAvailable === 0 || tickets > existing.seatsAvailable) {
-    throw new EventError(400, 'Insufficient seats available');
-  }
-
-  const updatedEvent: EventRecord = {
-    ...existing,
-    seatsAvailable: existing.seatsAvailable - tickets,
-  };
-  eventsStore.set(eventId, updatedEvent);
-
-  const booking: BookingRecord = {
-    id: `bkg_${bookingCounter++}`,
-    eventId,
-    userId,
-    tickets,
-    totalPrice: calculateTotalPrice(existing.ticketPrice, tickets),
-    status: 'confirmed',
-    bookedAt: new Date(nowMs).toISOString(),
-  };
-
-  bookingsStore.set(booking.id, booking);
   return { booking };
 }
