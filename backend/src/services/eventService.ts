@@ -373,35 +373,40 @@ export interface UserBookingView extends BookingRecord {
   event: BookingEventSummary | null;
 }
 
-function buildBookingEventSummary(event: EventRecord | undefined): BookingEventSummary | null {
-  if (!event) {
-    return null;
-  }
+export interface BookingEventSummary {
+  eventCode: string;
+  name: string;
+  venue: string;
+  category: EventCategory;
+  dateTime: string;
+  ticketPrice: number;
+}
+
+export interface UserBookingView extends BookingRecord {
+  event: BookingEventSummary | null;
+}
+
+function toUserBookingView(booking: BookingRecord): UserBookingView {
+  const linkedEvent = eventsStore.get(booking.eventId);
 
   return {
-    eventCode: event.eventCode,
-    name: event.name,
-    venue: event.venue,
-    category: event.category,
-    dateTime: event.dateTime,
-    ticketPrice: event.ticketPrice,
+    ...booking,
+    event: linkedEvent
+      ? {
+          eventCode: linkedEvent.eventCode,
+          name: linkedEvent.name,
+          venue: linkedEvent.venue,
+          category: linkedEvent.category,
+          dateTime: linkedEvent.dateTime,
+          ticketPrice: linkedEvent.ticketPrice,
+        }
+      : null,
   };
 }
 
 export function getUserBookings(userId: string): UserBookingView[] {
-  const userBookings: UserBookingView[] = [];
-
-  for (const booking of bookingsStore.values()) {
-    if (booking.userId !== userId) {
-      continue;
-    }
-
-    const linkedEvent = eventsStore.get(booking.eventId);
-    userBookings.push({
-      ...booking,
-      event: buildBookingEventSummary(linkedEvent),
-    });
-  }
-
-  return userBookings;
+  return Array.from(bookingsStore.values())
+    .filter((booking) => booking.userId === userId)
+    .sort((a, b) => a.bookedAt.localeCompare(b.bookedAt) || a.id.localeCompare(b.id))
+    .map(toUserBookingView);
 }

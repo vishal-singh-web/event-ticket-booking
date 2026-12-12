@@ -114,11 +114,19 @@ export function bookEventController(req: Request, res: Response, next: NextFunct
     handleEventError(err, res, next);
   }
 }
+function requireAuthenticatedUserId(req: Request, res: Response): string | null {
+  const userId = req.user?.sub;
+  if (typeof userId !== 'string' || userId.length === 0) {
+    res.status(401).json({ error: 'Unauthorized' });
+    return null;
+  }
+  return userId;
+}
+
 export function listMyBookingsController(req: Request, res: Response, next: NextFunction): void {
   try {
-    const userId = req.user?.sub;
-    if (!userId || typeof userId !== 'string') {
-      res.status(401).json({ error: 'Unauthorized' });
+    const userId = requireAuthenticatedUserId(req, res);
+    if (!userId) {
       return;
     }
 
