@@ -1,12 +1,6 @@
-export interface AuthUser {
-  id: string;
-  email: string;
-}
+import type { AuthResponse } from '../api/authApi';
 
-export interface AuthResponse {
-  token: string;
-  user: AuthUser;
-}
+export type { AuthResponse, AuthUser, AuthCredentials } from '../api/authApi';
 
 export interface AuthPageProps {
   onSuccess?: (authData: AuthResponse) => void;
@@ -37,26 +31,4 @@ export function validateCredentials(email: string, password: string): string[] {
   }
 
   return errors;
-}
-
-export async function extractSafeErrorMessage(
-  response: Response,
-  fallbackMessage: string
-): Promise<string> {
-  try {
-    const data: unknown = await response.json();
-    if (data && typeof data === 'object') {
-      const record = data as Record<string, unknown>;
-      if (typeof record.message === 'string' && record.message.trim().length > 0) {
-        return record.message.trim();
-      }
-      if (typeof record.error === 'string' && record.error.trim().length > 0) {
-        return record.error.trim();
-      }
-    }
-  } catch {
-    // Ignore malformed or non-JSON error bodies
-  }
-
-  return fallbackMessage;
 }
