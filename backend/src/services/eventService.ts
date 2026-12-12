@@ -360,3 +360,48 @@ export function bookEvent(
 
   return { booking };
 }
+export interface BookingEventSummary {
+  eventCode: string;
+  name: string;
+  venue: string;
+  category: EventCategory;
+  dateTime: string;
+  ticketPrice: number;
+}
+
+export interface UserBookingView extends BookingRecord {
+  event: BookingEventSummary | null;
+}
+
+function buildBookingEventSummary(event: EventRecord | undefined): BookingEventSummary | null {
+  if (!event) {
+    return null;
+  }
+
+  return {
+    eventCode: event.eventCode,
+    name: event.name,
+    venue: event.venue,
+    category: event.category,
+    dateTime: event.dateTime,
+    ticketPrice: event.ticketPrice,
+  };
+}
+
+export function getUserBookings(userId: string): UserBookingView[] {
+  const userBookings: UserBookingView[] = [];
+
+  for (const booking of bookingsStore.values()) {
+    if (booking.userId !== userId) {
+      continue;
+    }
+
+    const linkedEvent = eventsStore.get(booking.eventId);
+    userBookings.push({
+      ...booking,
+      event: buildBookingEventSummary(linkedEvent),
+    });
+  }
+
+  return userBookings;
+}

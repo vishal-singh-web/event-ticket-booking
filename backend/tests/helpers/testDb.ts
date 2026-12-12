@@ -5,6 +5,7 @@ bookingsStore.clear();
 export async function resetTestDb(): Promise<void> {
   usersStore.clear();
   eventsStore.clear();
+  bookingsStore.clear();
 }
 
 export async function findUserByEmail(email: string): Promise<UserRecord | null> {

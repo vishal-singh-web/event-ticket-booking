@@ -7,6 +7,7 @@ import {
   createEventController,
   deleteEventController,
   listEventsController,
+  listMyBookingsController,
   searchEventsController,
   updateEventController,
 } from './controllers/eventController.js';
@@ -30,10 +31,9 @@ export function createApp() {
   app.post('/api/auth/login', loginController);
 
   // Protected user booking route
+  app.get('/api/bookings/me', requireAuth, listMyBookingsController);
   app.post('/api/events/:id/book', requireAuth, bookEventController);
-  app.get('/api/bookings/me', requireAuth, (req, res) => {
-    res.status(200).json({ user: req.user, bookings: [] });
-  });
+
 
   // Public event routes (/search registered before /:id)
   app.get('/api/events/search', searchEventsController);
