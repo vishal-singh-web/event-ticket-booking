@@ -286,6 +286,10 @@ export async function listUpcomingEvents(nowMs: number = Date.now()): Promise<Ev
   return result.rows.map(mapRowToEvent).sort(compareEventsAscendingWithTieBreak);
 }
 
+function escapeLikePattern(value: string): string {
+  return value.replace(/[\\%_]/g, '\\$&');
+}
+
 export async function searchEvents(
   query: SearchEventsQuery = {},
   nowMs: number = Date.now()
@@ -317,13 +321,13 @@ export async function searchEvents(
   const conditions: string[] = ['date_time > $1::timestamptz'];
 
   if (filters.name !== null) {
-    params.push(`%${filters.name}%`);
-    conditions.push(`lower(name) LIKE $${params.length}`);
+    params.push(`%${escapeLikePattern(filters.name)}%`);
+    conditions.push(`lower(name) LIKE $${params.length} ESCAPE '\\'`);
   }
 
   if (filters.venue !== null) {
-    params.push(`%${filters.venue}%`);
-    conditions.push(`lower(venue) LIKE $${params.length}`);
+    params.push(`%${escapeLikePattern(filters.venue)}%`);
+    conditions.push(`lower(venue) LIKE $${params.length} ESCAPE '\\'`);
   }
 
   if (filters.category !== null) {
@@ -362,7 +366,7 @@ export async function searchEvents(
 }
 
 export async function createEvent(rawInput: unknown): Promise<{ event: EventRecord }> {
-  if (!rawInput || typeof rawInput !== 'object') {
+  if (!rawInput || typeof rawInput !== 'object'|| Array.isArray(rawInput)) {
     throw new EventError(400, 'Request body is required');
   }
 
@@ -488,7 +492,8 @@ export async function updateEvent(
            category = $4,
            date_time = $5::timestamptz,
            ticket_price = $6,
-           seats_available = $7
+           seats_available = $7,
+           updated_at = NOW()
        WHERE id = $8
        RETURNING id, event_code, name, venue, category, date_time, ticket_price, seats_available`,
       [
@@ -527,15 +532,22 @@ export async function deleteEvent(eventId: string): Promise<void> {
     return;
   }
 
-  const result = await pool.query(
-    `DELETE FROM events
-     WHERE id = $1
-     RETURNING id`,
-    [eventId]
-  );
+  try {
+    const result = await pool.query(
+      `DELETE FROM events
+       WHERE id = $1
+       RETURNING id`,
+      [eventId]
+    );
 
-  if (result.rowCount === 0) {
-    throw new EventError(404, 'Event not found');
+    if (result.rowCount === 0) {
+      throw new EventError(404, 'Event not found');
+    }
+  } catch (error) {
+    if (getPgErrorCode(error) === '23503') {
+      throw new EventError(409, 'Cannot delete event with existing bookings');
+    }
+    throw error;
   }
 }
 
@@ -559,7 +571,8 @@ export async function addEventSeats(eventId: string, rawBody: unknown): Promise<
 
   const result = await pool.query<DbEventRow>(
     `UPDATE events
-     SET seats_available = seats_available + $1
+     SET seats_available = seats_available + $1,
+         updated_at = NOW()
      WHERE id = $2
      RETURNING id, event_code, name, venue, category, date_time, ticket_price, seats_available`,
     [seatsToAdd, eventId]
@@ -635,7 +648,8 @@ export async function bookEvent(
 
     const decrementedRes = await client.query<DbEventRow>(
       `UPDATE events
-       SET seats_available = seats_available - $1
+       SET seats_available = seats_available - $1,
+           updated_at = NOW()
        WHERE id = $2 AND seats_available >= $1
        RETURNING id, event_code, name, venue, category, date_time, ticket_price, seats_available`,
       [tickets, eventId]
@@ -809,7 +823,8 @@ export async function cancelBooking(
 
     const cancelledRes = await client.query<DbBookingRow>(
       `UPDATE bookings
-       SET status = 'cancelled'
+       SET status = 'cancelled',
+           cancelled_at = NOW()
        WHERE id = $1 AND user_id = $2 AND status = 'confirmed'
        RETURNING id, event_id, user_id, tickets, total_price, status, booked_at`,
       [bookingId, userId]
@@ -823,7 +838,8 @@ export async function cancelBooking(
     if (cancelledRow.event_id !== null) {
       await client.query(
         `UPDATE events
-         SET seats_available = seats_available + $1
+         SET seats_available = seats_available + $1,
+             updated_at = NOW()
          WHERE id = $2`,
         [booking.tickets, String(cancelledRow.event_id)]
       );

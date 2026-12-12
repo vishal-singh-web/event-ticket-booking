@@ -1,4 +1,9 @@
 import 'dotenv/config';
+import { pathToFileURL } from 'node:url';
+import { hasDatabaseUrl, pool } from './pool.js';
+import { usersStore } from '../services/authService.js';
+import { eventsStore, type EventRecord } from '../services/eventService.js';
+import { hashPassword } from '../utils/password.js';
 
 export type UserRole = 'ADMIN' | 'USER';
 export type EventCategory = 'concert' | 'conference' | 'sports' | 'theatre';
@@ -7,7 +12,7 @@ export interface SeedUser {
   id: string;
   name: string;
   email: string;
-  password: string; // Replace with bcrypt/argon2 hash in your auth/user repository
+  password: string;
   role: UserRole;
 }
 
@@ -17,7 +22,7 @@ export interface SeedEvent {
   name: string;
   venue: string;
   category: EventCategory;
-  dateTime: string; // ISO-8601 timestamp
+  dateTime: string;
   ticketPrice: number;
   seatsAvailable: number;
 }
@@ -100,12 +105,104 @@ export const SEED_EVENTS: SeedEvent[] = [
   },
 ];
 
-export async function runSeed(store: SeedStore): Promise<void> {
+export function createMemorySeedStore(): SeedStore {
+  return {
+    async upsertUser(user: SeedUser): Promise<void> {
+      const normalizedEmail = user.email.trim().toLowerCase();
+      const passwordHash = await hashPassword(user.password);
+      usersStore.set(normalizedEmail, {
+        id: user.id,
+        name: user.name.trim(),
+        email: normalizedEmail,
+        passwordHash,
+        role: user.role,
+      });
+    },
+    async upsertEvent(event: SeedEvent): Promise<void> {
+      const record: EventRecord = {
+        id: event.id,
+        eventCode: event.eventCode.trim(),
+        name: event.name.trim(),
+        venue: event.venue.trim(),
+        category: event.category,
+        dateTime: event.dateTime,
+        ticketPrice: event.ticketPrice,
+        seatsAvailable: event.seatsAvailable,
+      };
+      eventsStore.set(record.id, record);
+    },
+  };
+}
+
+export function createPgSeedStore(): SeedStore {
+  return {
+    async upsertUser(user: SeedUser): Promise<void> {
+      const normalizedEmail = user.email.trim().toLowerCase();
+      const passwordHash = await hashPassword(user.password);
+      await pool.query(
+        `INSERT INTO users (name, email, password_hash, role)
+         VALUES ($1, $2, $3, $4)
+         ON CONFLICT (email) DO UPDATE
+         SET name = EXCLUDED.name,
+             password_hash = EXCLUDED.password_hash,
+             role = EXCLUDED.role`,
+        [user.name.trim(), normalizedEmail, passwordHash, user.role]
+      );
+    },
+    async upsertEvent(event: SeedEvent): Promise<void> {
+      await pool.query(
+        `INSERT INTO events (event_code, name, venue, category, date_time, ticket_price, seats_available)
+         VALUES ($1, $2, $3, $4, $5::timestamptz, $6, $7)
+         ON CONFLICT ((lower(trim(event_code)))) DO UPDATE
+         SET name = EXCLUDED.name,
+             venue = EXCLUDED.venue,
+             category = EXCLUDED.category,
+             date_time = EXCLUDED.date_time,
+             ticket_price = EXCLUDED.ticket_price,
+             seats_available = EXCLUDED.seats_available`,
+        [
+          event.eventCode.trim(),
+          event.name.trim(),
+          event.venue.trim(),
+          event.category,
+          event.dateTime,
+          event.ticketPrice,
+          event.seatsAvailable,
+        ]
+      );
+    },
+  };
+}
+
+export async function runSeed(store?: SeedStore): Promise<void> {
+  const targetStore = store ?? (hasDatabaseUrl() ? createPgSeedStore() : createMemorySeedStore());
+
   for (const user of SEED_USERS) {
-    await store.upsertUser(user);
+    await targetStore.upsertUser(user);
   }
 
   for (const event of SEED_EVENTS) {
-    await store.upsertEvent(event);
+    await targetStore.upsertEvent(event);
   }
+}
+
+const isDirectExecution =
+  typeof process.argv[1] === 'string' &&
+  import.meta.url === pathToFileURL(process.argv[1]).href;
+
+if (isDirectExecution) {
+  runSeed()
+    .then(async () => {
+      if (hasDatabaseUrl()) {
+        await pool.end();
+      }
+      console.log('Seed completed successfully');
+    })
+    .catch(async (err: unknown) => {
+      console.error('Seed failed:', err);
+      if (hasDatabaseUrl()) {
+        await pool.end().catch(() => undefined);
+      }
+      process.exit(1);
+    });
 }
