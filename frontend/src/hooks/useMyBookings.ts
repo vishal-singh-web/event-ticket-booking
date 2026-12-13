@@ -6,30 +6,40 @@ import {
 } from '../api/bookingsApi';
 import type { UserBooking } from '../types/booking';
 
-export function useMyBookings(token?: string) {
+export function useMyBookings(
+  token?: string,
+  onUnauthorized?: () => void
+) {
   const [bookings, setBookings] = useState<UserBooking[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [pendingCancelId, setPendingCancelId] = useState<string | null>(null);
   const inFlightCancelRef = useRef<string | null>(null);
 
-  const loadBookings = useCallback(async (authToken?: string) => {
-    setIsLoading(true);
-    setErrorMessage(null);
+  const loadBookings = useCallback(
+    async (authToken?: string) => {
+      setIsLoading(true);
+      setErrorMessage(null);
 
-    try {
-      const items = await fetchMyBookings(authToken);
-      setBookings(items);
-    } catch (error) {
-      setErrorMessage(
-        error instanceof BookingsApiError
-          ? error.message
-          : 'Unable to load your bookings. Please try again.'
-      );
-    } finally {
-      setIsLoading(false);
-    }
-  }, []);
+      try {
+        const items = await fetchMyBookings(authToken);
+        setBookings(items);
+      } catch (error) {
+        if (error instanceof BookingsApiError && error.status === 401) {
+          onUnauthorized?.();
+        }
+
+        setErrorMessage(
+          error instanceof BookingsApiError
+            ? error.message
+            : 'Unable to load your bookings. Please try again.'
+        );
+      } finally {
+        setIsLoading(false);
+      }
+    },
+    [onUnauthorized]
+  );
 
   useEffect(() => {
     let active = true;
@@ -74,6 +84,10 @@ export function useMyBookings(token?: string) {
       );
       return true;
     } catch (error) {
+      if (error instanceof BookingsApiError && error.status === 401) {
+        onUnauthorized?.();
+      }
+
       setErrorMessage(
         error instanceof BookingsApiError
           ? error.message

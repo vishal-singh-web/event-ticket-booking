@@ -8,12 +8,14 @@ export interface MyBookingsPageProps {
   token?: string;
   eventsHref?: string;
   onBrowseEvents?: () => void;
+  onUnauthorized?: () => void;
 }
 
 export function MyBookingsPage({
   token,
   eventsHref = '/events',
   onBrowseEvents,
+  onUnauthorized,
 }: MyBookingsPageProps) {
   const {
     bookings,
@@ -22,7 +24,7 @@ export function MyBookingsPage({
     pendingCancelId,
     clearError,
     cancelBookingById,
-  } = useMyBookings(token);
+  } = useMyBookings(token, onUnauthorized);
 
   const [confirmingBooking, setConfirmingBooking] =
     useState<UserBooking | null>(null);

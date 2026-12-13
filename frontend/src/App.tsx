@@ -1,94 +1,53 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   BrowserRouter,
   Navigate,
   Route,
   Routes,
+  useLocation,
   useNavigate,
 } from 'react-router-dom';
-import type { AuthResponse, AuthUser } from './api/authApi';
+import type { AuthResponse } from './api/authApi';
 import { Navbar } from './components/Navbar';
+import { AdminPage } from './pages/AdminPage';
 import { EventsPage } from './pages/EventsPage';
 import { LoginPage } from './pages/LoginPage';
 import { MyBookingsPage } from './pages/MyBookingsPage';
 import { RegisterPage } from './pages/RegisterPage';
-
-interface PersistedSession {
-  token: string;
-  user: AuthUser;
-}
-
-const AUTH_STORAGE_KEY = 'ticketflow.auth.session';
-
-function isValidPersistedSession(value: unknown): value is PersistedSession {
-  if (!value || typeof value !== 'object') {
-    return false;
-  }
-
-  const record = value as Record<string, unknown>;
-  if (typeof record.token !== 'string' || record.token.trim().length === 0) {
-    return false;
-  }
-
-  if (!record.user || typeof record.user !== 'object') {
-    return false;
-  }
-
-  const userRecord = record.user as Record<string, unknown>;
-  return (
-    typeof userRecord.id === 'string' &&
-    userRecord.id.trim().length > 0 &&
-    typeof userRecord.email === 'string' &&
-    userRecord.email.trim().length > 0
-  );
-}
-
-function readPersistedSession(): PersistedSession | null {
-  try {
-    const raw = globalThis.localStorage?.getItem(AUTH_STORAGE_KEY);
-    if (!raw) {
-      return null;
-    }
-
-    const parsed: unknown = JSON.parse(raw);
-    if (!isValidPersistedSession(parsed)) {
-      globalThis.localStorage?.removeItem(AUTH_STORAGE_KEY);
-      return null;
-    }
-
-    return {
-      token: parsed.token,
-      user: parsed.user,
-    };
-  } catch {
-    return null;
-  }
-}
-
-function writePersistedSession(session: PersistedSession | null): void {
-  try {
-    if (!globalThis.localStorage) {
-      return;
-    }
-
-    if (session) {
-      globalThis.localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(session));
-    } else {
-      globalThis.localStorage.removeItem(AUTH_STORAGE_KEY);
-    }
-  } catch {
-    // Ignore storage quota or restricted-context failures
-  }
-}
+import {
+  isJwtExpired,
+  readPersistedSession,
+  toPersistedSession,
+  writePersistedSession,
+  type PersistedSession,
+} from './utils/authSession';
 
 interface AppRoutesProps {
   session: PersistedSession | null;
   onAuthSuccess: (authData: AuthResponse) => void;
   onLogout: () => void;
+  onSessionExpired: () => void;
 }
 
-function AppRoutes({ session, onAuthSuccess, onLogout }: AppRoutesProps) {
+function AppRoutes({
+  session,
+  onAuthSuccess,
+  onLogout,
+  onSessionExpired,
+}: AppRoutesProps) {
   const navigate = useNavigate();
+  const location = useLocation();
+
+  const hasValidSession =
+    session !== null &&
+    session.token.trim().length > 0 &&
+    !isJwtExpired(session.token);
+
+  useEffect(() => {
+    if (session && isJwtExpired(session.token)) {
+      onSessionExpired();
+    }
+  }, [session, location.pathname, onSessionExpired]);
 
   function handleLoginSuccess(authData: AuthResponse) {
     onAuthSuccess(authData);
@@ -100,7 +59,12 @@ function AppRoutes({ session, onAuthSuccess, onLogout }: AppRoutesProps) {
     navigate('/login', { replace: true });
   }
 
-  if (!session) {
+  function handleExpired() {
+    onSessionExpired();
+    navigate('/login', { replace: true, state: { from: location.pathname } });
+  }
+
+  if (!hasValidSession) {
     return (
       <Routes>
         <Route
@@ -150,6 +114,7 @@ function AppRoutes({ session, onAuthSuccess, onLogout }: AppRoutesProps) {
                 token={session.token}
                 eventsHref="/events"
                 onBrowseEvents={() => navigate('/events')}
+                onUnauthorized={handleExpired}
               />
             }
           />
@@ -157,20 +122,10 @@ function AppRoutes({ session, onAuthSuccess, onLogout }: AppRoutesProps) {
             path="/admin"
             element={
               session.user.role === 'ADMIN' ? (
-                <section
-                  aria-labelledby="workspace-heading"
-                  className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm"
-                >
-                  <h1
-                    id="workspace-heading"
-                    className="text-xl font-bold tracking-tight text-slate-900"
-                  >
-                    Admin Panel
-                  </h1>
-                  <p className="mt-1 text-sm text-slate-600">
-                    Signed in as {session.user.email}.
-                  </p>
-                </section>
+                <AdminPage
+                  token={session.token}
+                  onUnauthorized={handleExpired}
+                />
               ) : (
                 <Navigate to="/events" replace />
               )
@@ -192,16 +147,18 @@ export function App() {
     writePersistedSession(session);
   }, [session]);
 
-  function handleAuthSuccess(authData: AuthResponse) {
-    setSession({
-      token: authData.token,
-      user: authData.user,
-    });
-  }
+  const handleAuthSuccess = useCallback((authData: AuthResponse) => {
+    setSession(toPersistedSession(authData));
+  }, []);
 
-  function handleLogout() {
+  const handleLogout = useCallback(() => {
     setSession(null);
-  }
+  }, []);
+
+  const handleSessionExpired = useCallback(() => {
+    setSession(null);
+    writePersistedSession(null);
+  }, []);
 
   return (
     <BrowserRouter>
@@ -209,6 +166,7 @@ export function App() {
         session={session}
         onAuthSuccess={handleAuthSuccess}
         onLogout={handleLogout}
+        onSessionExpired={handleSessionExpired}
       />
     </BrowserRouter>
   );
