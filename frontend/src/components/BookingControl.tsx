@@ -45,16 +45,18 @@ export function BookingControl({
   const [quantity, setQuantity] = useState<number>(() =>
     clampQuantity(1, event.seatsAvailable)
   );
+  const [currentTime, setCurrentTime] = useState(() => Date.now());
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const isSoldOut = event.seatsAvailable <= 0;
-  const isPastEvent = new Date(event.dateTime).getTime() <= Date.now();
-  const isBookingUnavailable = isSoldOut || isPastEvent;
-
   useEffect(() => {
-    setQuantity((prev) => clampQuantity(prev, event.seatsAvailable));
-  }, [event.id, event.seatsAvailable]);
+    const timerId = window.setInterval(() => setCurrentTime(Date.now()), 30_000);
+    return () => window.clearInterval(timerId);
+  }, []);
+
+  const isSoldOut = event.seatsAvailable <= 0;
+  const isPastEvent = new Date(event.dateTime).getTime() <= currentTime;
+  const isBookingUnavailable = isSoldOut || isPastEvent;
 
   const effectiveQuantity = isBookingUnavailable
     ? 0
@@ -72,7 +74,7 @@ export function BookingControl({
       return;
     }
     setErrorMessage(null);
-    setQuantity((prev) => clampQuantity(prev + delta, event.seatsAvailable));
+    setQuantity(clampQuantity(effectiveQuantity + delta, event.seatsAvailable));
   }
 
   function handleQuantityInput(rawValue: string) {
@@ -95,7 +97,7 @@ export function BookingControl({
       return;
     }
 
-    const validQuantity = clampQuantity(quantity, event.seatsAvailable);
+    const validQuantity = effectiveQuantity;
     setErrorMessage(null);
     setIsSubmitting(true);
 
@@ -204,7 +206,7 @@ export function BookingControl({
                 type="button"
                 onClick={() => handleStepQuantity(-1)}
                 disabled={
-                  isBookingUnavailable || isSubmitting || quantity <= 1
+                  isBookingUnavailable || isSubmitting || effectiveQuantity <= 1
                 }
                 aria-label="Decrease quantity"
                 className="cursor-pointer rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-indigo-600 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
@@ -230,7 +232,7 @@ export function BookingControl({
                 disabled={
                   isBookingUnavailable ||
                   isSubmitting ||
-                  quantity >= event.seatsAvailable
+                  effectiveQuantity >= event.seatsAvailable
                 }
                 aria-label="Increase quantity"
                 className="cursor-pointer rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-indigo-600 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"

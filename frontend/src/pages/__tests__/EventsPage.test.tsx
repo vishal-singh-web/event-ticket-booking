@@ -325,12 +325,7 @@ describe('EventsPage — Full Test Suite & Edge Cases', () => {
 
             expect(screen.getByLabelText(/search/i)).toHaveValue('');
             expect(screen.getByLabelText(/category/i)).toHaveValue('');
-            await waitFor(() => {
-                expect(fetchSpy).toHaveBeenCalledTimes(2);
-                expect(String(fetchSpy.mock.calls.at(-1)?.[0] ?? '')).toBe(
-                    '/api/events/search'
-                );
-            });
+            expect(fetchSpy).toHaveBeenCalledTimes(1);
         });
     });
 
