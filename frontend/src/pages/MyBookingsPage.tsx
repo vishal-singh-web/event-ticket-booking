@@ -1,10 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  BookingsApiError,
-  cancelBooking,
-  fetchMyBookings,
-} from '../api/bookingsApi';
+import { useState } from 'react';
 import { BookingList } from '../components/BookingList';
+import { CancelBookingModal } from '../components/CancelBookingModal';
+import { useMyBookings } from '../hooks/useMyBookings';
 import type { UserBooking } from '../types/booking';
 
 export interface MyBookingsPageProps {
@@ -18,113 +15,36 @@ export function MyBookingsPage({
   eventsHref = '/events',
   onBrowseEvents,
 }: MyBookingsPageProps) {
-  const [bookings, setBookings] = useState<UserBooking[]>([]);
-  const [isLoading, setIsLoading] = useState<boolean>(true);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const {
+    bookings,
+    isLoading,
+    errorMessage,
+    pendingCancelId,
+    clearError,
+    cancelBookingById,
+  } = useMyBookings(token);
+
   const [confirmingBooking, setConfirmingBooking] =
     useState<UserBooking | null>(null);
-  const [pendingCancelId, setPendingCancelId] = useState<string | null>(null);
-  const inFlightCancelRef = useRef<string | null>(null);
-
-  const loadBookings = useCallback(async (authToken?: string) => {
-    setIsLoading(true);
-    setErrorMessage(null);
-
-    try {
-      const items = await fetchMyBookings(authToken);
-      setBookings(items);
-    } catch (error) {
-      setErrorMessage(
-        error instanceof BookingsApiError
-          ? error.message
-          : 'Unable to load your bookings. Please try again.'
-      );
-    } finally {
-      setIsLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    let active = true;
-
-    Promise.resolve().then(async () => {
-      if (!active) {
-        return;
-      }
-      await loadBookings(token);
-    });
-
-    return () => {
-      active = false;
-    };
-  }, [token, loadBookings]);
-
-  useEffect(() => {
-    if (!confirmingBooking) {
-      return;
-    }
-
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape' && !inFlightCancelRef.current) {
-        setConfirmingBooking(null);
-      }
-    }
-
-    window.addEventListener('keydown', handleKeyDown);
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [confirmingBooking]);
 
   function handleRequestCancel(booking: UserBooking) {
-    if (inFlightCancelRef.current) {
+    if (pendingCancelId !== null) {
       return;
     }
-    setErrorMessage(null);
+    clearError();
     setConfirmingBooking(booking);
   }
 
   function handleDismissConfirm() {
-    if (inFlightCancelRef.current) {
+    if (pendingCancelId !== null) {
       return;
     }
     setConfirmingBooking(null);
   }
 
   async function handleConfirmCancel(booking: UserBooking) {
-    if (inFlightCancelRef.current) {
-      return;
-    }
-
-    inFlightCancelRef.current = booking.id;
-    setPendingCancelId(booking.id);
-    setErrorMessage(null);
-
-    try {
-      const result = await cancelBooking(booking.id, token);
-      const nextStatus =
-        String(result.status ?? result.booking?.status ?? 'CANCELLED')
-          .toUpperCase() === 'CONFIRMED'
-          ? 'CONFIRMED'
-          : 'CANCELLED';
-
-      setBookings((prev) =>
-        prev.map((item) =>
-          item.id === booking.id ? { ...item, status: nextStatus } : item
-        )
-      );
-      setConfirmingBooking(null);
-    } catch (error) {
-      setErrorMessage(
-        error instanceof BookingsApiError
-          ? error.message
-          : 'Unable to cancel this booking. Please try again.'
-      );
-      setConfirmingBooking(null);
-    } finally {
-      inFlightCancelRef.current = null;
-      setPendingCancelId(null);
-    }
+    await cancelBookingById(booking);
+    setConfirmingBooking(null);
   }
 
   return (
@@ -177,10 +97,16 @@ export function MyBookingsPage({
         <BookingList
           bookings={bookings}
           pendingCancelId={pendingCancelId}
-          confirmingBooking={confirmingBooking}
           onRequestCancel={handleRequestCancel}
-          onDismissConfirm={handleDismissConfirm}
-          onConfirmCancel={handleConfirmCancel}
+        />
+      )}
+
+      {confirmingBooking && (
+        <CancelBookingModal
+          booking={confirmingBooking}
+          isSubmitting={pendingCancelId === confirmingBooking.id}
+          onDismiss={handleDismissConfirm}
+          onConfirm={handleConfirmCancel}
         />
       )}
     </div>
