@@ -133,7 +133,7 @@ export async function updateEvent(
   let response: Response;
   try {
     response = await fetch(apiUrl(`/api/events/${encodeURIComponent(eventId)}`), {
-      method: 'PATCH',
+      method: 'PUT',
       headers: {
         'Content-Type': 'application/json',
         ...buildAuthHeaders(token),
@@ -208,7 +208,7 @@ export async function addEventSeats(
   let response: Response;
   try {
     response = await fetch(
-      apiUrl(`/api/events/${encodeURIComponent(eventId)}/seats`),
+      apiUrl(`/api/events/${encodeURIComponent(eventId)}/add-seats`),
       {
         method: 'POST',
         headers: {

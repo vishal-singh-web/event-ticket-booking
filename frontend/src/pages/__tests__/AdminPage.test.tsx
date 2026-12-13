@@ -353,8 +353,8 @@ describe('AdminPage — Full Test Suite & Edge Cases', () => {
         });
     });
 
-    describe('Edit Event Flow (PATCH /api/events/:id)', () => {
-        it('prefills existing event fields, sends PATCH /api/events/:id, and refreshes updated row', async () => {
+    describe('Edit Event Flow (PUT /api/events/:id)', () => {
+        it('prefills existing event fields, sends PUT /api/events/:id, and refreshes updated row', async () => {
             const user = userEvent.setup();
             const existingEvent = buildEvent({
                 id: 'evt/edit-1',
@@ -408,12 +408,12 @@ describe('AdminPage — Full Test Suite & Edge Cases', () => {
                 expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
             });
 
-            const patchCall = fetchSpy.mock.calls[1];
-            expect(patchCall[0]).toBe(
+            const updateCall = fetchSpy.mock.calls[1];
+            expect(updateCall[0]).toBe(
                 `/api/events/${encodeURIComponent('evt/edit-1')}`
             );
-            expect(patchCall[1]?.method).toBe('PATCH');
-            expect(patchCall[1]?.headers).toEqual(
+            expect(updateCall[1]?.method).toBe('PUT');
+            expect(updateCall[1]?.headers).toEqual(
                 expect.objectContaining({
                     'Content-Type': 'application/json',
                     Authorization: 'Bearer admin-jwt',
@@ -577,7 +577,7 @@ describe('AdminPage — Full Test Suite & Edge Cases', () => {
             });
 
             expect(fetchSpy).toHaveBeenLastCalledWith(
-                '/api/events/evt-seats-1/seats',
+                '/api/events/evt-seats-1/add-seats',
                 expect.objectContaining({
                     method: 'POST',
                     headers: expect.objectContaining({
