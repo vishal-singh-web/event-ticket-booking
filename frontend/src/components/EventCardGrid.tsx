@@ -2,6 +2,7 @@ import type { EventItem } from '../types/event';
 
 export interface EventCardGridProps {
   events: EventItem[];
+  currentTime: number;
   lowSeatThreshold?: number;
   currency?: string;
   onSelectEvent?: (event: EventItem) => void;
@@ -37,6 +38,7 @@ function formatTicketPrice(price: number, currency: string): string {
 
 export function EventCardGrid({
   events,
+  currentTime,
   lowSeatThreshold = 10,
   currency = 'INR',
   onSelectEvent,
@@ -59,6 +61,7 @@ export function EventCardGrid({
     >
       {events.map((event) => {
         const isSoldOut = event.seatsAvailable <= 0;
+        const isPastEvent = new Date(event.dateTime).getTime() <= currentTime;
         const isLowSeats = !isSoldOut && event.seatsAvailable <= lowSeatThreshold;
 
         return (
@@ -144,11 +147,11 @@ export function EventCardGrid({
               {onSelectEvent && (
                 <button
                   type="button"
-                  disabled={isSoldOut}
+                  disabled={isSoldOut || isPastEvent}
                   onClick={() => onSelectEvent(event)}
                   className="cursor-pointer rounded-lg bg-indigo-600 px-3.5 py-2 text-sm font-semibold text-white shadow-xs transition hover:bg-indigo-500 focus-visible:ring-2 focus-visible:ring-indigo-600 focus-visible:ring-offset-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500"
                 >
-                  {isSoldOut ? 'Sold Out' : 'Book Seats'}
+                  {isSoldOut ? 'Sold Out' : isPastEvent ? 'Event Started' : 'Book Seats'}
                 </button>
               )}
             </div>

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { BookingConfirmation } from '../api/bookingsApi';
 import { BookingConfirmationModal } from '../components/BookingConfirmationModal';
 import { BookingControl } from '../components/BookingControl';
@@ -27,6 +27,13 @@ export function EventsPage({
   bookingsHref = '/bookings',
   onSeeAllBookings,
 }: EventsPageProps) {
+  const [currentTime, setCurrentTime] = useState(() => Date.now());
+
+  useEffect(() => {
+    const timerId = window.setInterval(() => setCurrentTime(Date.now()), 30_000);
+    return () => window.clearInterval(timerId);
+  }, []);
+
   const {
     draftFilters,
     setDraftFilters,
@@ -125,7 +132,11 @@ export function EventsPage({
           Loading upcoming events...
         </div>
       ) : (
-        <EventCardGrid events={events} onSelectEvent={handleSelectEvent} />
+        <EventCardGrid
+          events={events}
+          currentTime={currentTime}
+          onSelectEvent={handleSelectEvent}
+        />
       )}
     </div>
   );
