@@ -1,14 +1,19 @@
 import { Pool, type PoolClient } from 'pg';
 
+const isVitest = process.env.VITEST === 'true';
+const databaseUrl = isVitest
+  ? process.env.TEST_DATABASE_URL
+  : process.env.DATABASE_URL;
+
 export const pool = new Pool({
-  connectionString: process.env.DATABASE_URL,
-  ssl: process.env.DATABASE_URL?.includes('supabase.com')
+  connectionString: databaseUrl,
+  ssl: databaseUrl?.includes('supabase.com')
     ? { rejectUnauthorized: false }
     : undefined,
 });
 
 export function hasDatabaseUrl(): boolean {
-  return typeof process.env.DATABASE_URL === 'string' && process.env.DATABASE_URL.trim().length > 0;
+  return typeof databaseUrl === 'string' && databaseUrl.trim().length > 0;
 }
 
 export async function withTransaction<T>(fn: (client: PoolClient) => Promise<T>): Promise<T> {

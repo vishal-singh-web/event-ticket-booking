@@ -18,11 +18,6 @@ export function AddSeatsModal({
   const [seatError, setSeatError] = useState<string | null>(null);
 
   useEffect(() => {
-    setSeatCountInput('50');
-    setSeatError(null);
-  }, [event.id]);
-
-  useEffect(() => {
     function handleKeyDown(keyEvent: KeyboardEvent) {
       if (keyEvent.key === 'Escape' && !isSubmitting) {
         onDismiss();

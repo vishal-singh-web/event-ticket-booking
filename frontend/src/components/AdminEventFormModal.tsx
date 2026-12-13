@@ -72,11 +72,6 @@ export function AdminEventFormModal({
   const [validationError, setValidationError] = useState<string | null>(null);
 
   useEffect(() => {
-    setValues(buildInitialValues(initialEvent));
-    setValidationError(null);
-  }, [initialEvent, mode]);
-
-  useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key === 'Escape' && !isSubmitting) {
         onDismiss();

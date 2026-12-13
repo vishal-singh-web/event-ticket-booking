@@ -382,6 +382,7 @@ export function AdminPage({ token, onUnauthorized }: AdminPageProps) {
 
             {activeModal?.type === 'create' && (
                 <AdminEventFormModal
+                    key="create-event"
                     mode="create"
                     isSubmitting={isMutating}
                     onDismiss={() => setActiveModal(null)}
@@ -391,6 +392,7 @@ export function AdminPage({ token, onUnauthorized }: AdminPageProps) {
 
             {activeModal?.type === 'edit' && (
                 <AdminEventFormModal
+                    key={`edit-event-${activeModal.event.id}`}
                     mode="edit"
                     initialEvent={activeModal.event}
                     isSubmitting={isMutating}
@@ -401,6 +403,7 @@ export function AdminPage({ token, onUnauthorized }: AdminPageProps) {
 
             {activeModal?.type === 'seats' && (
                 <AddSeatsModal
+                    key={`add-seats-${activeModal.event.id}`}
                     event={activeModal.event}
                     isSubmitting={isMutating}
                     onDismiss={() => setActiveModal(null)}
