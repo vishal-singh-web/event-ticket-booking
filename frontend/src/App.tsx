@@ -1,11 +1,17 @@
 import { useEffect, useState } from 'react';
+import {
+  BrowserRouter,
+  Navigate,
+  Route,
+  Routes,
+  useNavigate,
+} from 'react-router-dom';
 import type { AuthResponse, AuthUser } from './api/authApi';
-import { Navbar, type NavTab } from './components/Navbar';
+import { Navbar } from './components/Navbar';
 import { EventsPage } from './pages/EventsPage';
 import { LoginPage } from './pages/LoginPage';
+import { MyBookingsPage } from './pages/MyBookingsPage';
 import { RegisterPage } from './pages/RegisterPage';
-
-type AuthView = 'login' | 'register';
 
 interface PersistedSession {
   token: string;
@@ -75,12 +81,112 @@ function writePersistedSession(session: PersistedSession | null): void {
   }
 }
 
+interface AppRoutesProps {
+  session: PersistedSession | null;
+  onAuthSuccess: (authData: AuthResponse) => void;
+  onLogout: () => void;
+}
+
+function AppRoutes({ session, onAuthSuccess, onLogout }: AppRoutesProps) {
+  const navigate = useNavigate();
+
+  function handleLoginSuccess(authData: AuthResponse) {
+    onAuthSuccess(authData);
+    navigate('/events', { replace: true });
+  }
+
+  function handleSignOut() {
+    onLogout();
+    navigate('/login', { replace: true });
+  }
+
+  if (!session) {
+    return (
+      <Routes>
+        <Route
+          path="/login"
+          element={
+            <LoginPage
+              onSuccess={handleLoginSuccess}
+              onSwitchToRegister={() => navigate('/register')}
+            />
+          }
+        />
+        <Route
+          path="/register"
+          element={
+            <RegisterPage
+              onSuccess={handleLoginSuccess}
+              onSwitchToLogin={() => navigate('/login')}
+            />
+          }
+        />
+        <Route path="*" element={<Navigate to="/login" replace />} />
+      </Routes>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-slate-50 text-slate-900">
+      <Navbar user={session.user} onLogout={handleSignOut} />
+
+      <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
+        <Routes>
+          <Route path="/" element={<Navigate to="/events" replace />} />
+          <Route
+            path="/events"
+            element={
+              <EventsPage
+                token={session.token}
+                bookingsHref="/bookings"
+                onSeeAllBookings={() => navigate('/bookings')}
+              />
+            }
+          />
+          <Route
+            path="/bookings"
+            element={
+              <MyBookingsPage
+                token={session.token}
+                eventsHref="/events"
+                onBrowseEvents={() => navigate('/events')}
+              />
+            }
+          />
+          <Route
+            path="/admin"
+            element={
+              session.user.role === 'ADMIN' ? (
+                <section
+                  aria-labelledby="workspace-heading"
+                  className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm"
+                >
+                  <h1
+                    id="workspace-heading"
+                    className="text-xl font-bold tracking-tight text-slate-900"
+                  >
+                    Admin Panel
+                  </h1>
+                  <p className="mt-1 text-sm text-slate-600">
+                    Signed in as {session.user.email}.
+                  </p>
+                </section>
+              ) : (
+                <Navigate to="/events" replace />
+              )
+            }
+          />
+          <Route path="*" element={<Navigate to="/events" replace />} />
+        </Routes>
+      </main>
+    </div>
+  );
+}
+
 export function App() {
   const [session, setSession] = useState<PersistedSession | null>(() =>
     readPersistedSession()
   );
-  const [authView, setAuthView] = useState<AuthView>('login');
-  const [activeTab, setActiveTab] = useState<NavTab>('events');
 
   useEffect(() => {
     writePersistedSession(session);
@@ -91,71 +197,20 @@ export function App() {
       token: authData.token,
       user: authData.user,
     });
-    setActiveTab('events');
   }
 
   function handleLogout() {
     setSession(null);
-    setAuthView('login');
-    setActiveTab('events');
-  }
-
-  function handleNavigate(tab: NavTab) {
-    if (tab === 'admin' && session?.user.role !== 'ADMIN') {
-      setActiveTab('events');
-      return;
-    }
-    setActiveTab(tab);
-  }
-
-  if (!session) {
-    if (authView === 'register') {
-      return (
-        <RegisterPage
-          onSuccess={handleAuthSuccess}
-          onSwitchToLogin={() => setAuthView('login')}
-        />
-      );
-    }
-
-    return (
-      <LoginPage
-        onSuccess={handleAuthSuccess}
-        onSwitchToRegister={() => setAuthView('register')}
-      />
-    );
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900">
-      <Navbar
-        user={session.user}
-        activeTab={activeTab}
-        onNavigate={handleNavigate}
+    <BrowserRouter>
+      <AppRoutes
+        session={session}
+        onAuthSuccess={handleAuthSuccess}
         onLogout={handleLogout}
       />
-
-      <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
-        {activeTab === 'events' ? (
-          <EventsPage token={session.token} />
-        ) : (
-          <section
-            aria-labelledby="workspace-heading"
-            className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm"
-          >
-            <h1
-              id="workspace-heading"
-              className="text-xl font-bold tracking-tight text-slate-900"
-            >
-              {activeTab === 'bookings' ? 'My Bookings' : 'Admin Panel'}
-            </h1>
-            <p className="mt-1 text-sm text-slate-600">
-              Signed in as {session.user.email}.
-            </p>
-          </section>
-        )}
-      </main>
-    </div>
+    </BrowserRouter>
   );
 }
 

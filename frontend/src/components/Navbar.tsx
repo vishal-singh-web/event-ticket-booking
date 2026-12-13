@@ -1,26 +1,17 @@
+import { Link, NavLink } from 'react-router-dom';
 import type { AuthUser } from '../api/authApi';
-
-export type NavTab = 'events' | 'bookings' | 'admin';
 
 export interface NavbarProps {
   user: AuthUser;
-  activeTab?: NavTab;
-  onNavigate?: (tab: NavTab) => void;
   onLogout: () => void;
 }
 
-export function Navbar({
-  user,
-  activeTab = 'events',
-  onNavigate,
-  onLogout,
-}: NavbarProps) {
+export function Navbar({ user, onLogout }: NavbarProps) {
   const isAdmin = user.role === 'ADMIN';
 
-  function getLinkClasses(tab: NavTab) {
-    const isActive = activeTab === tab;
+  function getLinkClasses({ isActive }: { isActive: boolean }) {
     return [
-      'cursor-pointer rounded-lg px-3 py-2 text-sm font-medium transition',
+      'rounded-lg px-3 py-2 text-sm font-medium transition',
       isActive
         ? 'bg-indigo-50 text-indigo-700'
         : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900',
@@ -31,10 +22,9 @@ export function Navbar({
     <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur-xs">
       <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
         <div className="flex items-center gap-6">
-          <button
-            type="button"
-            onClick={() => onNavigate?.('events')}
-            className="flex cursor-pointer items-center gap-2 text-left focus-visible:ring-2 focus-visible:ring-indigo-600 focus-visible:outline-none"
+          <Link
+            to="/events"
+            className="flex items-center gap-2 text-left focus-visible:ring-2 focus-visible:ring-indigo-600 focus-visible:outline-none"
           >
             <img
               src="/logo.png"
@@ -44,36 +34,21 @@ export function Navbar({
             <span className="text-base font-bold tracking-tight text-slate-900">
               TicketFlow
             </span>
-          </button>
+          </Link>
 
           <nav aria-label="Main Navigation" className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={() => onNavigate?.('events')}
-              aria-current={activeTab === 'events' ? 'page' : undefined}
-              className={getLinkClasses('events')}
-            >
+            <NavLink to="/events" className={getLinkClasses}>
               Upcoming Events
-            </button>
+            </NavLink>
 
-            <button
-              type="button"
-              onClick={() => onNavigate?.('bookings')}
-              aria-current={activeTab === 'bookings' ? 'page' : undefined}
-              className={getLinkClasses('bookings')}
-            >
+            <NavLink to="/bookings" className={getLinkClasses}>
               My Bookings
-            </button>
+            </NavLink>
 
             {isAdmin && (
-              <button
-                type="button"
-                onClick={() => onNavigate?.('admin')}
-                aria-current={activeTab === 'admin' ? 'page' : undefined}
-                className={getLinkClasses('admin')}
-              >
+              <NavLink to="/admin" className={getLinkClasses}>
                 Admin Panel
-              </button>
+              </NavLink>
             )}
           </nav>
         </div>

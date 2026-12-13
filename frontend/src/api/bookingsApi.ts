@@ -132,3 +132,198 @@ export async function bookEventTickets({
     message,
   };
 }
+import type { CancelBookingResponse, UserBooking } from '../types/booking';
+
+export class BookingsApiError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'BookingsApiError';
+    this.status = status;
+  }
+}
+
+function buildAuthHeaders(token?: string): Record<string, string> {
+  if (!token) {
+    return {};
+  }
+  return { Authorization: `Bearer ${token}` };
+}
+
+function normalizeStatus(rawStatus: unknown): 'CONFIRMED' | 'CANCELLED' {
+  return String(rawStatus ?? '').toUpperCase() === 'CANCELLED'
+    ? 'CANCELLED'
+    : 'CONFIRMED';
+}
+
+function normalizeBooking(raw: unknown): UserBooking | null {
+  if (!raw || typeof raw !== 'object') {
+    return null;
+  }
+
+  const record = raw as Record<string, unknown>;
+  const nestedEvent =
+    record.event && typeof record.event === 'object'
+      ? (record.event as Record<string, unknown>)
+      : null;
+
+  const id = String(record.id ?? record._id ?? '').trim();
+  const eventName = String(
+    nestedEvent?.name ?? record.eventName ?? 'Untitled Event'
+  ).trim();
+  const venue = String(
+    nestedEvent?.venue ?? record.venue ?? 'Venue TBA'
+  ).trim();
+  const dateTime = String(
+    nestedEvent?.dateTime ?? record.eventDateTime ?? record.dateTime ?? ''
+  ).trim();
+  const bookedAt = String(
+    record.bookedAt ?? record.createdAt ?? new Date().toISOString()
+  ).trim();
+
+  const rawTickets = Number(record.tickets ?? record.quantity ?? 1);
+  const tickets = Number.isFinite(rawTickets) && rawTickets > 0 ? rawTickets : 1;
+
+  const rawPrice = Number(
+    record.totalPrice ??
+      record.totalAmount ??
+      Number(nestedEvent?.price ?? 0) * tickets
+  );
+  const totalPrice = Number.isFinite(rawPrice) && rawPrice >= 0 ? rawPrice : 0;
+
+  if (!id || !dateTime) {
+    return null;
+  }
+
+  const eventId = String(
+    record.eventId ?? nestedEvent?.id ?? nestedEvent?._id ?? ''
+  ).trim();
+
+  return {
+    id,
+    ...(eventId ? { eventId } : {}),
+    event: {
+      ...(eventId ? { id: eventId } : {}),
+      name: eventName,
+      venue,
+      dateTime,
+    },
+    tickets,
+    totalPrice,
+    bookedAt,
+    status: normalizeStatus(record.status),
+  };
+}
+
+function extractBookingsArray(payload: unknown): unknown[] {
+  if (Array.isArray(payload)) {
+    return payload;
+  }
+  if (payload && typeof payload === 'object') {
+    const record = payload as Record<string, unknown>;
+    if (Array.isArray(record.bookings)) {
+      return record.bookings;
+    }
+    if (Array.isArray(record.data)) {
+      return record.data;
+    }
+  }
+  return [];
+}
+
+async function readSafeErrorMessage(
+  response: Response,
+  fallback: string
+): Promise<string> {
+  try {
+    const data: unknown = await response.json();
+    if (data && typeof data === 'object') {
+      const record = data as Record<string, unknown>;
+      if (typeof record.message === 'string' && record.message.trim()) {
+        const msg = record.message.trim();
+        if (!msg.includes('\n') && !/at\s+\S+\s+\(/i.test(msg)) {
+          return msg;
+        }
+      }
+    }
+  } catch {
+    return fallback;
+  }
+  return fallback;
+}
+
+export async function fetchMyBookings(
+  token?: string
+): Promise<UserBooking[]> {
+  let response: Response;
+  try {
+    response = await fetch('/api/bookings/me', {
+      method: 'GET',
+      headers: {
+        ...buildAuthHeaders(token),
+      },
+    });
+  } catch {
+    throw new BookingsApiError(
+      'Unable to load your bookings due to a network error. Please try again.',
+      0
+    );
+  }
+
+  if (!response.ok) {
+    const message = await readSafeErrorMessage(
+      response,
+      'Unable to load your bookings. Please try again.'
+    );
+    throw new BookingsApiError(message, response.status);
+  }
+
+  const payload: unknown = await response.json();
+  return extractBookingsArray(payload)
+    .map(normalizeBooking)
+    .filter((item): item is UserBooking => item !== null);
+}
+
+export async function cancelBooking(
+  bookingId: string,
+  token?: string
+): Promise<CancelBookingResponse> {
+  let response: Response;
+  try {
+    response = await fetch(
+      `/api/bookings/${encodeURIComponent(bookingId)}/cancel`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...buildAuthHeaders(token),
+        },
+      }
+    );
+  } catch {
+    throw new BookingsApiError(
+      'Unable to cancel booking due to a network error. Please try again.',
+      0
+    );
+  }
+
+  if (!response.ok) {
+    const message = await readSafeErrorMessage(
+      response,
+      'Unable to cancel this booking. Please try again.'
+    );
+    throw new BookingsApiError(message, response.status);
+  }
+
+  try {
+    const data: unknown = await response.json();
+    if (data && typeof data === 'object') {
+      return data as CancelBookingResponse;
+    }
+  } catch {
+    return { status: 'CANCELLED' };
+  }
+
+  return { status: 'CANCELLED' };
+}
