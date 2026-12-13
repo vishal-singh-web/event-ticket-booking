@@ -1,5 +1,5 @@
-// src/utils/eventSearchQuery.ts
 export interface SearchEventsQuery {
+  query?: unknown;
   name?: unknown;
   venue?: unknown;
   category?: unknown;
@@ -87,9 +87,13 @@ export function parseSearchFilters(
   query: SearchEventsQuery,
   onInvalid: (message: string) => never
 ): ParsedSearchFilters {
+  const sharedSearchText = parseTextFilter(query.query, onInvalid);
+  const explicitName = parseTextFilter(query.name, onInvalid);
+  const explicitVenue = parseTextFilter(query.venue, onInvalid);
+
   return {
-    name: parseTextFilter(query.name, onInvalid),
-    venue: parseTextFilter(query.venue, onInvalid),
+    name: explicitName ?? sharedSearchText,
+    venue: explicitVenue ?? sharedSearchText,
     category: parseTextFilter(query.category, onInvalid),
     startDateMs: parseIsoDateFilter(query.startDate, 'startDate', onInvalid),
     endDateMs: parseIsoDateFilter(query.endDate, 'endDate', onInvalid),

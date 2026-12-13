@@ -152,15 +152,24 @@ function compareEventsAscendingWithTieBreak(a: EventRecord, b: EventRecord): num
 }
 
 function matchesTextAndCategory(event: EventRecord, filters: ParsedSearchFilters): boolean {
-  if (filters.name !== null && !event.name.toLowerCase().includes(filters.name)) {
-    return false;
+  const hasNameFilter = filters.name !== null;
+  const hasVenueFilter = filters.venue !== null;
+
+  if (hasNameFilter || hasVenueFilter) {
+    const matchesName =
+      hasNameFilter && event.name.toLowerCase().includes(filters.name!);
+    const matchesVenue =
+      hasVenueFilter && event.venue.toLowerCase().includes(filters.venue!);
+
+    if (!matchesName && !matchesVenue) {
+      return false;
+    }
   }
-  if (filters.venue !== null && !event.venue.toLowerCase().includes(filters.venue)) {
-    return false;
-  }
+
   if (filters.category !== null && event.category.toLowerCase() !== filters.category) {
     return false;
   }
+
   return true;
 }
 
@@ -273,14 +282,20 @@ export async function searchEvents(
   const params: unknown[] = [new Date(nowMs).toISOString()];
   const conditions: string[] = ['date_time > $1::timestamptz'];
 
+  const textConditions: string[] = [];
+
   if (filters.name !== null) {
     params.push(`%${escapeLikePattern(filters.name)}%`);
-    conditions.push(`lower(name) LIKE $${params.length} ESCAPE '\\'`);
+    textConditions.push(`lower(name) LIKE $${params.length} ESCAPE '\\'`);
   }
 
   if (filters.venue !== null) {
     params.push(`%${escapeLikePattern(filters.venue)}%`);
-    conditions.push(`lower(venue) LIKE $${params.length} ESCAPE '\\'`);
+    textConditions.push(`lower(venue) LIKE $${params.length} ESCAPE '\\'`);
+  }
+
+  if (textConditions.length > 0) {
+    conditions.push(`(${textConditions.join(' OR ')})`);
   }
 
   if (filters.category !== null) {

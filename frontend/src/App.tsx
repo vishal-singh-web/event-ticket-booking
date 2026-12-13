@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { AuthResponse, AuthUser } from './api/authApi';
 import { Navbar, type NavTab } from './components/Navbar';
+import { EventsPage } from './pages/EventsPage';
 import { LoginPage } from './pages/LoginPage';
 import { RegisterPage } from './pages/RegisterPage';
 
@@ -135,21 +136,24 @@ export function App() {
       />
 
       <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
-        <section
-          aria-labelledby="workspace-heading"
-          className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm"
-        >
-          <h1
-            id="workspace-heading"
-            className="text-xl font-bold tracking-tight text-slate-900"
+        {activeTab === 'events' ? (
+          <EventsPage token={session.token} />
+        ) : (
+          <section
+            aria-labelledby="workspace-heading"
+            className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm"
           >
-            Event Ticket Booking Workspace
-          </h1>
-          <p className="mt-1 text-sm text-slate-600">
-            Signed in as {session.user.email}. Select a section from the top
-            navigation bar to continue.
-          </p>
-        </section>
+            <h1
+              id="workspace-heading"
+              className="text-xl font-bold tracking-tight text-slate-900"
+            >
+              {activeTab === 'bookings' ? 'My Bookings' : 'Admin Panel'}
+            </h1>
+            <p className="mt-1 text-sm text-slate-600">
+              Signed in as {session.user.email}.
+            </p>
+          </section>
+        )}
       </main>
     </div>
   );

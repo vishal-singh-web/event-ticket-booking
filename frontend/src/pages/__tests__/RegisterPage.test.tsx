@@ -1,9 +1,9 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RegisterPage } from '../RegisterPage';
 
-describe('RegisterPage (TDD Red)', () => {
+describe('RegisterPage', () => {
   const mockOnSuccess = vi.fn();
   const mockOnSwitchToLogin = vi.fn();
   let fetchSpy: ReturnType<typeof vi.spyOn>;
@@ -16,8 +16,64 @@ describe('RegisterPage (TDD Red)', () => {
   afterEach(() => {
     fetchSpy.mockRestore();
   });
+  it('rejects whitespace-only name without sending POST /api/auth/register', async () => {
+    const user = userEvent.setup();
+    render(<RegisterPage onSuccess={mockOnSuccess} />);
 
-  it('renders accessible email, password inputs, submit button, and login switch control', () => {
+    await user.type(screen.getByLabelText(/name/i), '    ');
+    await user.type(screen.getByLabelText(/email/i), 'attendee@example.com');
+    await user.type(screen.getByLabelText(/password/i), 'StrongPass123!');
+    await user.click(
+      screen.getByRole('button', { name: /register|sign up|create account/i })
+    );
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(/name.*required/i);
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(mockOnSuccess).not.toHaveBeenCalled();
+  });
+
+  it('renders a safe error alert when registration fails due to a network error', async () => {
+    const user = userEvent.setup();
+    fetchSpy.mockRejectedValueOnce(new TypeError('Network request failed'));
+
+    render(<RegisterPage onSuccess={mockOnSuccess} />);
+
+    await user.type(screen.getByLabelText(/name/i), 'Aarav Sharma');
+    await user.type(screen.getByLabelText(/email/i), 'attendee@example.com');
+    await user.type(screen.getByLabelText(/password/i), 'StrongPass123!');
+    await user.click(
+      screen.getByRole('button', { name: /register|sign up|create account/i })
+    );
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(/unable to|network|try again/i);
+    expect(mockOnSuccess).not.toHaveBeenCalled();
+  });
+
+  it('falls back cleanly when a 500 registration error response is non-JSON', async () => {
+    const user = userEvent.setup();
+    fetchSpy.mockResolvedValueOnce(
+      new Response('Internal Server Error', {
+        status: 500,
+        headers: { 'Content-Type': 'text/plain' },
+      })
+    );
+
+    render(<RegisterPage onSuccess={mockOnSuccess} />);
+
+    await user.type(screen.getByLabelText(/name/i), 'Aarav Sharma');
+    await user.type(screen.getByLabelText(/email/i), 'attendee@example.com');
+    await user.type(screen.getByLabelText(/password/i), 'StrongPass123!');
+    await user.click(
+      screen.getByRole('button', { name: /register|sign up|create account/i })
+    );
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(/unable to|try again/i);
+    expect(mockOnSuccess).not.toHaveBeenCalled();
+  });
+  it('renders accessible name, email, password inputs, submit button, and login switch control', () => {
     render(
       <RegisterPage
         onSuccess={mockOnSuccess}
@@ -25,6 +81,7 @@ describe('RegisterPage (TDD Red)', () => {
       />
     );
 
+    const nameInput = screen.getByLabelText(/name/i);
     const emailInput = screen.getByLabelText(/email/i);
     const passwordInput = screen.getByLabelText(/password/i);
     const submitButton = screen.getByRole('button', {
@@ -34,6 +91,8 @@ describe('RegisterPage (TDD Red)', () => {
       name: /log in|sign in|already have an account/i,
     });
 
+    expect(nameInput).toBeInTheDocument();
+    expect(nameInput).toHaveAttribute('type', 'text');
     expect(emailInput).toBeInTheDocument();
     expect(emailInput).toHaveAttribute('type', 'email');
     expect(passwordInput).toBeInTheDocument();
@@ -68,6 +127,7 @@ describe('RegisterPage (TDD Red)', () => {
     );
 
     const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(/name.*required/i);
     expect(alert).toHaveTextContent(/email.*required|valid email/i);
     expect(alert).toHaveTextContent(/password.*required/i);
     expect(fetchSpy).not.toHaveBeenCalled();
@@ -77,6 +137,7 @@ describe('RegisterPage (TDD Red)', () => {
     const user = userEvent.setup();
     render(<RegisterPage onSuccess={mockOnSuccess} />);
 
+    await user.type(screen.getByLabelText(/name/i), 'Aarav Sharma');
     await user.type(screen.getByLabelText(/email/i), 'not-an-email');
     await user.type(screen.getByLabelText(/password/i), 'StrongPass123!');
     await user.click(
@@ -99,6 +160,7 @@ describe('RegisterPage (TDD Red)', () => {
 
     render(<RegisterPage onSuccess={mockOnSuccess} />);
 
+    await user.type(screen.getByLabelText(/name/i), 'Aarav Sharma');
     await user.type(screen.getByLabelText(/email/i), 'attendee@example.com');
     await user.type(screen.getByLabelText(/password/i), 'StrongPass123!');
 
@@ -107,7 +169,9 @@ describe('RegisterPage (TDD Red)', () => {
     });
     await user.click(submitButton);
 
-    expect(submitButton).toBeDisabled();
+    expect(
+      screen.getByRole('button', { name: /creating account\.\.\./i })
+    ).toBeDisabled();
 
     resolveRequest(
       new Response(
@@ -119,7 +183,11 @@ describe('RegisterPage (TDD Red)', () => {
       )
     );
 
-    await waitFor(() => expect(submitButton).toBeEnabled());
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: /create account/i })
+      ).toBeEnabled()
+    );
   });
 
   it('submits valid credentials to POST /api/auth/register and invokes onSuccess cleanly', async () => {
@@ -138,6 +206,7 @@ describe('RegisterPage (TDD Red)', () => {
 
     render(<RegisterPage onSuccess={mockOnSuccess} />);
 
+    await user.type(screen.getByLabelText(/name/i), 'Aarav Sharma');
     await user.type(screen.getByLabelText(/email/i), 'attendee@example.com');
     await user.type(screen.getByLabelText(/password/i), 'StrongPass123!');
     await user.click(
@@ -155,6 +224,7 @@ describe('RegisterPage (TDD Red)', () => {
           body: JSON.stringify({
             email: 'attendee@example.com',
             password: 'StrongPass123!',
+            name: 'Aarav Sharma',
           }),
         })
       );
@@ -169,7 +239,8 @@ describe('RegisterPage (TDD Red)', () => {
       status: 400,
       serverBody: {
         message: 'Password does not meet security requirements.',
-        stack: 'ValidationError: weak password\n    at AuthController.register (/app/src/auth.ts:42:11)',
+        stack:
+          'ValidationError: weak password\n    at AuthController.register (/app/src/auth.ts:42:11)',
       },
       expectedText: /password does not meet security requirements/i,
     },
@@ -177,7 +248,8 @@ describe('RegisterPage (TDD Red)', () => {
       status: 409,
       serverBody: {
         message: 'An account with this email already exists.',
-        stack: 'ConflictError: duplicate key\n    at UserRepo.create (/app/src/repo.ts:88:9)',
+        stack:
+          'ConflictError: duplicate key\n    at UserRepo.create (/app/src/repo.ts:88:9)',
       },
       expectedText: /account with this email already exists/i,
     },
@@ -194,6 +266,7 @@ describe('RegisterPage (TDD Red)', () => {
 
       render(<RegisterPage onSuccess={mockOnSuccess} />);
 
+      await user.type(screen.getByLabelText(/name/i), 'Aarav Sharma');
       await user.type(screen.getByLabelText(/email/i), 'attendee@example.com');
       await user.type(screen.getByLabelText(/password/i), 'StrongPass123!');
       await user.click(
