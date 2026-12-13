@@ -7,6 +7,6 @@ export interface EventItem {
   venue: string;
   dateTime: string;
   ticketPrice: number;
-  price: number;
+  price?: number;
   seatsAvailable: number;
 }

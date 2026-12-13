@@ -1,5 +1,6 @@
 import type { EventItem } from '../types/event';
 import type { EventFilters } from '../types/eventFilter';
+import { apiUrl } from './client';
 
 export class EventsApiError extends Error {
   readonly status: number;
@@ -62,7 +63,7 @@ export async function fetchEvents(
 
   try {
     const queryString = buildEventsSearchQueryString(filters);
-    response = await fetch(`/api/events/search${queryString}`, {
+    response = await fetch(apiUrl(`/api/events/search${queryString}`), {
       method: 'GET',
       headers: {
         ...(token ? { Authorization: `Bearer ${token}` } : {}),

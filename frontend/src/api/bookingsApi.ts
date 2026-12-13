@@ -54,7 +54,7 @@ export async function bookEventTickets({
   let response: Response;
 
   try {
-    response = await fetch(`/api/events/${encodeURIComponent(eventId)}/book`, {
+    response = await fetch(apiUrl(`/api/events/${encodeURIComponent(eventId)}/book`), {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -133,6 +133,7 @@ export async function bookEventTickets({
   };
 }
 import type { CancelBookingResponse, UserBooking } from '../types/booking';
+import { apiUrl } from './client';
 
 export class BookingsApiError extends Error {
   readonly status: number;
@@ -258,7 +259,7 @@ export async function fetchMyBookings(
 ): Promise<UserBooking[]> {
   let response: Response;
   try {
-    response = await fetch('/api/bookings/me', {
+    response = await fetch(apiUrl('/api/bookings/me'), {
       method: 'GET',
       headers: {
         ...buildAuthHeaders(token),
@@ -292,7 +293,7 @@ export async function cancelBooking(
   let response: Response;
   try {
     response = await fetch(
-      `/api/bookings/${encodeURIComponent(bookingId)}/cancel`,
+      apiUrl(`/api/bookings/${encodeURIComponent(bookingId)}/cancel`),
       {
         method: 'POST',
         headers: {

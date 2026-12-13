@@ -16,6 +16,9 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     globals: true,
-    setupFiles: ['src/pages/__tests__/setup.ts']
+    setupFiles: ['src/pages/__tests__/setup.ts'],
+    env: {
+      VITE_API_BASE_URL: '',
+    },
   },
 });

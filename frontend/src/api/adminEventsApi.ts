@@ -1,6 +1,7 @@
 import type { EventItem } from '../types/event';
 import { DEFAULT_EVENT_FILTERS, type EventFilters } from '../types/eventFilter';
 import { EventsApiError, fetchEvents } from './eventsApi';
+import { apiUrl } from './client';
 
 export interface EventMutationInput {
   name: string;
@@ -80,7 +81,7 @@ export async function createEvent(
 ): Promise<EventItem | null> {
   let response: Response;
   try {
-    response = await fetch('/api/events', {
+    response = await fetch(apiUrl('/api/events'), {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -131,7 +132,7 @@ export async function updateEvent(
 ): Promise<EventItem | null> {
   let response: Response;
   try {
-    response = await fetch(`/api/events/${encodeURIComponent(eventId)}`, {
+    response = await fetch(apiUrl(`/api/events/${encodeURIComponent(eventId)}`), {
       method: 'PATCH',
       headers: {
         'Content-Type': 'application/json',
@@ -177,7 +178,7 @@ export async function deleteEventById(
 ): Promise<void> {
   let response: Response;
   try {
-    response = await fetch(`/api/events/${encodeURIComponent(eventId)}`, {
+    response = await fetch(apiUrl(`/api/events/${encodeURIComponent(eventId)}`), {
       method: 'DELETE',
       headers: {
         ...buildAuthHeaders(token),
@@ -207,7 +208,7 @@ export async function addEventSeats(
   let response: Response;
   try {
     response = await fetch(
-      `/api/events/${encodeURIComponent(eventId)}/seats`,
+      apiUrl(`/api/events/${encodeURIComponent(eventId)}/seats`),
       {
         method: 'POST',
         headers: {

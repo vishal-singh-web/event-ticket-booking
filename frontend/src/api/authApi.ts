@@ -1,3 +1,5 @@
+import { apiUrl } from './client';
+
 export interface AuthResponse {
   token: string;
   user: AuthUser;
@@ -63,7 +65,7 @@ async function postAuthEndpoint(
       ...(credentials.name !== undefined ? { name: credentials.name.trim() } : {}),
     };
 
-    response = await fetch(endpoint, {
+    response = await fetch(apiUrl(endpoint), {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
