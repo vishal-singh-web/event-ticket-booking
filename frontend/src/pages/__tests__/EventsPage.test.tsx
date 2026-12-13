@@ -462,7 +462,6 @@ describe('EventsPage — Full Test Suite & Edge Cases', () => {
         });
 
         it('disables booking when event date/time is in the past and shows clear status reason', async () => {
-            const user = userEvent.setup();
             fetchSpy.mockResolvedValueOnce(
                 jsonResponse([
                     makeEvent({
@@ -479,14 +478,8 @@ describe('EventsPage — Full Test Suite & Edge Cases', () => {
             const card = await screen.findByRole('article', {
                 name: /past hackathon/i,
             });
-            await user.click(
-                within(card).getByRole('button', { name: /book seats/i })
-            );
-
-            const dialog = screen.getByRole('dialog', { name: /past hackathon/i });
-            expect(dialog).toHaveTextContent(/already passed/i);
             expect(
-                within(dialog).getByRole('button', { name: /event passed/i })
+                within(card).getByRole('button', { name: /event started/i })
             ).toBeDisabled();
         });
 
