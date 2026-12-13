@@ -5,9 +5,20 @@ on:
     branches: [main, master]
   pull_request:
     branches: [main, master]
+  schedule:
+    - cron: "*/10 * * * *"
 
 jobs:
+  ping:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Ping TicketFlow health endpoint
+        run: curl --fail --silent --show-error --max-time 30 "https://event-ticket-booking-v8a0.onrender.com/health" > /dev/null
+
   verify:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
 
     steps:
